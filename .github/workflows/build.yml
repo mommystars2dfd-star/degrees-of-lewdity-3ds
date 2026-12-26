@@ -26,7 +26,26 @@ jobs:
           cp twine3ds.3dsx release/3ds/twine3ds/
           python3 tools/demo_model.py demo/models
           python3 tools/pack.py demo release/3ds/twine3ds/story.pack
+      - name: Package CIA with built-in original test pack
+        run: tools/make-cia.sh
       - uses: actions/upload-artifact@v4
         with:
           name: twine3ds-runtime-smoke-test
           path: release/
+  publish-cia:
+    if: github.ref == 'refs/heads/main'
+    needs: [desktop, native]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: twine3ds-runtime-smoke-test
+          path: release
+      - name: Publish direct CIA download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="runtime-test-${GITHUB_SHA:0:8}"
+          gh release create "$tag" release/cia/twine3ds.cia --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "Twine3DS runtime test ${GITHUB_SHA:0:8}" --notes "Original generic JavaScript runtime and dual-screen model smoke test. Not a game port. Requires CFW. Physical hardware testing pending."

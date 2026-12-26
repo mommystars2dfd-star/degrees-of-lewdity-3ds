@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "runtime.h"
 #include "model.h"
 u32 __stacksize__ = 512 * 1024;
@@ -39,7 +40,13 @@ static int render(PrintConsole *top,PrintConsole *bottom,int selected,int scroll
 }
 int main(void){
  gfxInitDefault();PrintConsole top,bottom;consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);
- Runtime *r=runtime_open("sdmc:/3ds/twine3ds/story.pack","sdmc:/3ds/twine3ds/save.json",&view);
+ // External pack takes priority; CIA includes the original smoke-test pack in RomFS.
+ mkdir("sdmc:/3ds",0777);mkdir("sdmc:/3ds/twine3ds",0777);
+ const char *pack_path="sdmc:/3ds/twine3ds/story.pack";
+ FILE *external=fopen(pack_path,"rb");int mounted=0;
+ if(external)fclose(external);
+ else if(R_SUCCEEDED(romfsInit())){mounted=1;pack_path="romfs:/story.pack";}
+ Runtime *r=runtime_open(pack_path,"sdmc:/3ds/twine3ds/save.json",&view);
  int selected=0,scroll=0,row=render(&top,&bottom,selected,scroll);
  while(aptMainLoop()){
    hidScanInput();u32 k=hidKeysDown();if(k&KEY_START)break;
@@ -52,5 +59,5 @@ int main(void){
    }
    gspWaitForVBlank();
  }
- runtime_close(r);gfxExit();return 0;
+ runtime_close(r);if(mounted)romfsExit();gfxExit();return 0;
 }
