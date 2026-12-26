@@ -17,7 +17,7 @@ tests/test.sh
 tools/fetch-quickjs.sh
 tests/test.sh
 ```
-The Git repository uses a pinned QuickJS release under its own MIT license; run tools/fetch-quickjs.sh before building. tests/test.sh validates the C pack reader, Node bridge contract, actual QuickJS navigation, save reload, interrupt and memory guards. The fetch script supplies the interpreter dependency.
+The source release includes vendored QuickJS under its own MIT license. tests/test.sh validates the C pack reader, Node bridge contract, actual QuickJS navigation, save reload, interrupt and memory guards. The fetch script is only needed if the vendored dependency is removed.
 
 With devkitPro 3ds-dev installed:
 ```sh
@@ -36,7 +36,18 @@ Desktop C and actual QuickJS tests, including heap/time guards, passed. GitHub A
 2. Build a generic browser compatibility shim and run an original synthetic HTML/DOM test suite.
 3. Add a generic Twine HTML importer and test with independently authored, minimal SugarCube stories.
 4. Build a native text/layout renderer and image cache; profile the oldest hardware.
-This runtime does not currently parse HTML, support SugarCube macros, jQuery, a browser DOM, CSS or canvas, or execute arbitrary browser games. No full game compatibility is claimed.
+An experimental browser facade now parses HTML with Linkedom and executes real jQuery and the unmodified upstream SugarCube 2.36.1 engine. The independently authored fixture exercises standard macros, DOM navigation and history rollback. CSS layout, canvas, real-time timers, browser-save persistence, arbitrary forms and full browser game compatibility remain unimplemented. No third-party game material is included or tested.
+
+## Experimental compatibility fixture
+```sh
+tools/fetch-quickjs.sh
+tools/fetch-webcompat.sh
+tools/fetch-sugarcube.sh /tmp/sugarcube.zip
+SC_FORMAT_ZIP=/tmp/sugarcube.zip tests/test.sh
+python3 tools/make-sugarcube-fixture.py /tmp/sugarcube.zip /tmp/sugarcube-fixture
+python3 tools/pack.py /tmp/sugarcube-fixture story.pack
+```
+The native CI artifact includes this separate smoke-test pack. To run it once the Homebrew Launcher build is working, replace only the test story.pack in the SD-card installation and back up any previous test saves. This is not an installable game; it contains an original two-passage fixture, opens the real engine, and adapts its text and links to the current native console UI.
 
 ## Model display API
 Call setModel([resourceKey, ...]) to composite up to 16 ordered, full-screen 400x240 straight RGBA layers. Each layer is read on demand and freed immediately; one opaque framebuffer is retained. Use clearModel() to return to standard story layout. The generated robot model is an original fixture for testing layered rendering, not a game-specific character model. Native UI is a console smoke test, not the future styled layout.
