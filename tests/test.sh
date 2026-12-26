@@ -40,6 +40,13 @@ if test -f third_party/quickjs/quickjs.c; then
  python3 tools/pack.py "$tmp/memory" "$tmp/memory.pack"
  cc -Isource tests/guard.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/guard"
  "$tmp/guard" "$tmp/loop.pack" "$tmp/memory.pack" "$tmp/save.json"
+ if test -f webcompat/modules/linkedom.mjs && test -f webcompat/modules/jquery.js; then
+   python3 tools/pack.py webcompat "$tmp/web.pack"
+   cc -Isource tests/webcompat.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/browser"
+   "$tmp/browser" "$tmp/web.pack" "$tmp/browser-save.json"
+ else
+   echo 'SKIP: DOM/jQuery test; run tools/fetch-webcompat.sh to enable.'
+ fi
 else
  echo 'SKIP: actual QuickJS integration test; run tools/fetch-quickjs.sh to enable.'
 fi

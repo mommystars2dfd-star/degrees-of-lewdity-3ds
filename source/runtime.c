@@ -121,12 +121,26 @@ static JSValue load(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv
  if(!ok){free(s);return JS_ThrowInternalError(ctx,"Invalid save");}
  JSValue v=JS_NewStringLen(ctx,s,n);free(s);return v;
 }
+/* Load ES modules only from the currently selected, read-only resource pack. */
+static JSModuleDef *module_loader(JSContext *ctx,const char *name,void *opaque){
+ Runtime *r=opaque;
+ // No filesystem, network, or absolute-path fallback.
+ if(strncmp(name,"modules/",8)||strstr(name,"..")||strchr(name,'\\')){
+    JS_ThrowReferenceError(ctx,"Module outside pack namespace");return NULL;
+ }
+ size_t n;unsigned char *source=pack_read(&r->pack,name,TEXT_LIMIT,&n);
+ if(!source){JS_ThrowReferenceError(ctx,"Module missing or exceeds limit");return NULL;}
+ JSValue v=JS_Eval(ctx,(char*)source,n,name,JS_EVAL_TYPE_MODULE|JS_EVAL_FLAG_COMPILE_ONLY);
+ free(source);
+ if(JS_IsException(v))return NULL;
+ JSModuleDef *m=JS_VALUE_GET_PTR(v);JS_FreeValue(ctx,v);return m;
+}
 Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  memset(view,0,sizeof *view);Runtime *r=calloc(1,sizeof *r);if(!r){snprintf(view->error,sizeof view->error,"Out of memory");return NULL;}
  r->view=view;r->save_path=save_path;
  if(!pack_open(&r->pack,pack_path)){set_error(r,"Could not open story.pack");goto fail;}
  r->rt=JS_NewRuntime2(&allocator,NULL);if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
- JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);
+ JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);JS_SetModuleLoaderFunc(r->rt,NULL,module_loader,r);
  r->ctx=JS_NewContext(r->rt);if(!r->ctx){set_error(r,"Could not create JavaScript context");goto fail;}
  JS_SetContextOpaque(r->ctx,r);
  JSValue g=JS_GetGlobalObject(r->ctx);

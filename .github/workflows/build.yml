@@ -8,6 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/fetch-quickjs.sh
+      - run: tools/fetch-webcompat.sh
       - run: tests/test.sh
   native:
     runs-on: ubuntu-latest
@@ -26,6 +27,11 @@ jobs:
           cp twine3ds.3dsx release/3ds/twine3ds/
           python3 tools/demo_model.py demo/models
           python3 tools/pack.py demo release/3ds/twine3ds/story.pack
+      - name: Package separate browser-compatibility smoke test
+        run: |
+          tools/fetch-webcompat.sh
+          mkdir -p release/browser-compatibility
+          python3 tools/pack.py webcompat release/browser-compatibility/story.pack
       - name: Prepare CIA inputs
         run: |
           mkdir -p cia-inputs
