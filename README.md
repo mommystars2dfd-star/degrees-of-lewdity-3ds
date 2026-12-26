@@ -55,3 +55,16 @@ Call setModel([resourceKey, ...]) to composite up to 16 ordered, full-screen 400
 
 ## Native controls and model demonstration
 Install the CIA using FBI. On the original fixture, select Continue to display the original robot and expose the Call sign text field. Press A on the field to use the 3DS software keyboard, choose Open model, and toggle gear. Save test uses SugarCube's real Save.slots API. On relaunch, Load test restores the selected passage and model state. Use L/R to scroll, B for history, D-pad or touch to select, and START to return to HOME. If an external story.pack exists it takes precedence over the embedded test.
+
+## Pack a small, independently authored self-contained HTML export
+On a computer with Python 3.9+:
+```sh
+tools/fetch-webcompat.sh
+python3 tools/pack-html.py my-export.html story.pack --layers my-rgba-layers
+```
+Place the resulting story.pack in /3ds/twine3ds/ (back up other packs and saves first). The optional layers directory can contain 400x240 RGBA layers. To convert an independently supplied PNG:
+```sh
+python3 -m pip install Pillow
+python3 tools/image-layer.py my-image.png my-rgba-layers/body.rgba
+```
+This packer refuses HTML above 2 MiB and external script references rather than silently omitting them. It does not convert arbitrary CSS, infer sprite positions, or establish compatibility with arbitrary browser games.

@@ -49,6 +49,8 @@ if test -f third_party/quickjs/quickjs.c; then
      python3 tools/pack.py "$tmp/sc" "$tmp/sc.pack"
      cc -Isource tests/sugarcube.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/sugarcube"
      "$tmp/sugarcube" "$tmp/sc.pack" "$tmp/sugarcube-save.json"
+     python3 tools/pack-html.py "$tmp/sc/fixtures/sugarcube.html" "$tmp/imported.pack" --layers "$tmp/sc/models"
+     "$tmp/sugarcube" "$tmp/imported.pack" "$tmp/imported-save.json"
    else
      echo 'SKIP: upstream SugarCube test; set SC_FORMAT_ZIP to the pinned release ZIP.'
    fi
