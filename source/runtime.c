@@ -10,6 +10,10 @@
 #define TEXT_LIMIT (2u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
 #define JS_LIMIT (20u*1024*1024)
+#define JS_NATIVE_MAX (40u*1024*1024)
+#ifdef __3DS__
+extern uint32_t __ctru_heap_size;
+#endif
 struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; unsigned revision; size_t heap_current,heap_peak; };
 /* Track allocations without relying on malloc_usable_size (unavailable on 3DS). */
 typedef union { max_align_t alignment; size_t size; } AllocHeader;
@@ -117,9 +121,9 @@ static JSValue set_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst 
   JSValue value=JS_GetPropertyUint32(ctx,argv[0],i);
   const char *key=JS_ToCString(ctx,value);JS_FreeValue(ctx,value);
   if(!key){free(next);return JS_EXCEPTION;}
-  size_t keylen=strlen(key);int rle=keylen>4&&!strcmp(key+keylen-4,".rle");
-  size_t size;unsigned char *rgba=pack_read(&r->pack,key,rle?MODEL_RLE_LIMIT:MODEL_LAYER_BYTES,&size);JS_FreeCString(ctx,key);
-  if(!rgba||!(rle?model_overlay_rle(next,rgba,size):model_overlay(next,rgba,size))){free(rgba);free(next);return JS_ThrowTypeError(ctx,"Missing/invalid model layer");}
+  size_t keylen=strlen(key);int rle=keylen>4&&!strcmp(key+keylen-4,".rle"),png=keylen>4&&!strcmp(key+keylen-4,".png");
+  size_t size;unsigned char *rgba=pack_read(&r->pack,key,png?MODEL_PNG_LIMIT:(rle?MODEL_RLE_LIMIT:MODEL_LAYER_BYTES),&size);JS_FreeCString(ctx,key);
+  if(!rgba||!(png?model_overlay_png(next,rgba,size):(rle?model_overlay_rle(next,rgba,size):model_overlay(next,rgba,size)))){free(rgba);free(next);return JS_ThrowTypeError(ctx,"Missing/invalid model layer");}
   free(rgba);
   if(timeout(r->rt,r)){free(next);return JS_ThrowInternalError(ctx,"Model composition time budget exhausted");}
  }
@@ -196,7 +200,16 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  r->view=view;r->save_path=save_path;
  if(!pack_open(&r->pack,pack_path)){set_error(r,"Could not open story.pack");goto fail;}
  r->rt=JS_NewRuntime2(&allocator,r);if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
- JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);JS_SetModuleLoaderFunc(r->rt,NULL,module_loader,r);
+ size_t js_limit=JS_LIMIT;
+#ifdef __3DS__
+ // Reserve at least 10 MiB for native decoder, framebuffers, temporary reads,
+ // filesystem and library allocations outside the QuickJS allocator.
+ const size_t reserve=10u*1024*1024;
+ if(__ctru_heap_size<=reserve){set_error(r,"Insufficient native heap");goto fail;}
+ js_limit=__ctru_heap_size-reserve;
+ if(js_limit>JS_NATIVE_MAX)js_limit=JS_NATIVE_MAX;
+#endif
+ JS_SetMemoryLimit(r->rt,js_limit);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);JS_SetModuleLoaderFunc(r->rt,NULL,module_loader,r);
  r->ctx=JS_NewContext(r->rt);if(!r->ctx){set_error(r,"Could not create JavaScript context");goto fail;}
  JS_SetContextOpaque(r->ctx,r);
  JSValue g=JS_GetGlobalObject(r->ctx);

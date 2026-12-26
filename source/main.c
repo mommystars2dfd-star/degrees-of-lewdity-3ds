@@ -5,6 +5,9 @@
 #include "runtime.h"
 #include "model.h"
 u32 __stacksize__ = 512 * 1024;
+// CPU-rendered text/graphics require little linear memory; reserve 8 MiB and
+// let libctru assign the remaining application memory to the normal heap.
+u32 __ctru_linear_heap_size = 8 * 1024 * 1024;
 static View view;
 static void safe_print(const char *s){
  for(;*s;s++){unsigned char c=(unsigned char)*s;if(c=='\n'||(c>=32&&c<127))putchar(c);else if(c>=128)putchar('?');}

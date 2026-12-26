@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+tools/fetch-png-decoder.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 python3 - "$tmp" <<'PY'
@@ -20,7 +21,7 @@ b=(p/'story.pack').read_bytes(); b=bytearray(b);struct.pack_into('<I',b,12+256,0
 PY
 cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/pack.c tests/bad_pack_test.c -o "$tmp/bad"
 "$tmp/bad" "$tmp/bad.pack" "$tmp/bad-offset.pack"
-cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/model.c tests/model_test.c -o "$tmp/model"
+cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/model.c tests/model_test.c -lm -o "$tmp/model"
 "$tmp/model"
 node tests/demo.test.cjs
 cp -r demo "$tmp/demo"
@@ -54,6 +55,18 @@ if test -f third_party/quickjs/quickjs.c; then
      python3 tools/make-sugarcube-fixture.py "$SC_FORMAT_ZIP" "$tmp/large-sc" --large
      python3 tools/pack-html.py "$tmp/large-sc/fixtures/sugarcube.html" "$tmp/large-sc.pack" --layers "$tmp/large-sc/models"
      "$tmp/sugarcube" "$tmp/large-sc.pack" "$tmp/large-sc-save.json" lazy
+     python3 tools/make-sugarcube-fixture.py "$SC_FORMAT_ZIP" "$tmp/many-sc" --many
+     python3 - "$tmp" <<'PYTEST'
+import pathlib,sys,zipfile
+p=pathlib.Path(sys.argv[1])
+f=p/'many-sc/fixtures/sugarcube.html'
+s=f.read_text();s=s.replace("</head>",'<script src="scripts/check.js"></script></head>',1).replace("Ready.","Ready. External: &lt;&lt;print globalThis.offlineProbe&gt;&gt;",1);f.write_text(s)
+with zipfile.ZipFile(p/'assets.zip','w') as z:
+ z.writestr('root/scripts/check.js','globalThis.offlineProbe=new Uint8Array(readResource("img/test-162706.png",0,1))[0];')
+ for i in range(162707):z.writestr(f'root/img/test-{i:06d}.png',b'x')
+PYTEST
+     python3 tools/pack-html.py "$tmp/many-sc/fixtures/sugarcube.html" "$tmp/many-sc.pack" --layers "$tmp/many-sc/models" --assets-zip "$tmp/assets.zip" --asset-prefix root
+     "$tmp/sugarcube" "$tmp/many-sc.pack" "$tmp/many-sc-save.json" assets
    else
      echo 'SKIP: upstream SugarCube test; set SC_FORMAT_ZIP to the pinned release ZIP.'
    fi

@@ -13,8 +13,13 @@ export function createPresentation(win,doc,screen,setModel,clearModel) {
     return ["p","div","li","h1","h2","h3","section","article","ul","ol"].includes(tag)?text+"\n":text;
   }
   function draw(root,title){
-    const layers=[...root.querySelectorAll("img[data-native-layer]")].map(el=>el.getAttribute("src")||"");
-    if(layers.length>16||layers.some(k=>!/^models\/[A-Za-z0-9_./-]+\.(?:rgba|rle)$/.test(k)||k.includes("..")))throw new Error("Invalid native model resource");
+    const valid=k=>typeof k==="string"&&k.length<=255&&/^[A-Za-z0-9_./ -]+\.(?:rgba|rle|png)$/.test(k)&&!k.startsWith("/")&&!k.split("/").includes("..");
+    const explicit=[...root.querySelectorAll("img[data-native-layer]")].map(el=>el.getAttribute("src")||"");
+    if(explicit.length>16||explicit.some(k=>!valid(k)||resourceSize(k)===null))throw new Error("Invalid native model resource");
+    // With no explicit layer instructions, show the first local static PNG in
+    // the passage. Do not guess arbitrary CSS layouts or layer unrelated art.
+    const automatic=[...root.querySelectorAll("img")].map(el=>el.getAttribute("src")||"").map(k=>k.replace(/^\.\//,"")).find(k=>valid(k)&&k.endsWith(".png")&&resourceSize(k)!==null);
+    const layers=explicit.length?explicit:automatic?[automatic]:[];
     const model=JSON.stringify(layers);
     if(model!==lastModel){if(layers.length)setModel(layers);else clearModel();lastModel=model;}
     const actions=[...root.querySelectorAll("a,button,input,textarea,select")].filter(el=>!el.disabled&&!el.hidden).flatMap(el=>{

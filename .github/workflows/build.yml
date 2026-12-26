@@ -8,6 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/fetch-quickjs.sh
+      - run: tools/fetch-png-decoder.sh
       - run: tools/fetch-webcompat.sh
       - run: tools/fetch-sugarcube.sh /tmp/sugarcube.zip
       - run: SC_FORMAT_ZIP=/tmp/sugarcube.zip tests/test.sh
@@ -21,6 +22,7 @@ jobs:
           dkp-pacman -S --needed --noconfirm 3ds-dev
           command -v python3 || (apt-get update && apt-get install -y python3)
       - run: tools/fetch-quickjs.sh
+      - run: tools/fetch-png-decoder.sh
       - run: make -j2
       - name: Build SD-card package
         run: |
