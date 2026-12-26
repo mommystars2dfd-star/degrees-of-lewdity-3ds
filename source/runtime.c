@@ -1,0 +1,101 @@
+#include "runtime.h"
+#include "pack.h"
+#include "quickjs.h"
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#define TEXT_LIMIT (2u*1024*1024)
+#define SAVE_LIMIT (256u*1024)
+#define JS_LIMIT (20u*1024*1024)
+struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; const char *save_path; clock_t started; };
+static int timeout(JSRuntime *rt,void *opaque){
+ (void)rt;Runtime *r=opaque;return (clock()-r->started)>2*CLOCKS_PER_SEC;
+}
+static void set_error(Runtime *r,const char *s){snprintf(r->view->error,sizeof(r->view->error),"%s",s);}
+static int result(Runtime *r,JSValue value){
+ int ok=!JS_IsException(value);
+ if(!ok){JSValue e=JS_GetException(r->ctx);const char *s=JS_ToCString(r->ctx,e);set_error(r,s?s:"JavaScript error");if(s)JS_FreeCString(r->ctx,s);JS_FreeValue(r->ctx,e);}
+ JS_FreeValue(r->ctx,value);
+ if(ok){
+    JSContext *pending=NULL;int n;
+    while((n=JS_ExecutePendingJob(r->rt,&pending))>0){
+        if(timeout(r->rt,r)){set_error(r,"JavaScript time budget exhausted");return 0;}
+    }
+    if(n<0){if(pending){JSValue e=JS_GetException(pending);const char *s=JS_ToCString(pending,e);set_error(r,s?s:"Pending job failed");if(s)JS_FreeCString(pending,s);JS_FreeValue(pending,e);}else set_error(r,"Pending job failed");return 0;}
+ }
+ return ok;
+}
+static JSValue read_text(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"readText requires one resource key");
+ const char *name=JS_ToCString(ctx,argv[0]);if(!name)return JS_EXCEPTION;
+ size_t n;unsigned char *buf=pack_read(&r->pack,name,TEXT_LIMIT,&n);JS_FreeCString(ctx,name);
+ if(!buf)return JS_ThrowReferenceError(ctx,"Resource unavailable or too large");
+ JSValue v=JS_NewStringLen(ctx,(char*)buf,n);free(buf);return v;
+}
+static int strcopy(JSContext *ctx,JSValueConst value,char *out,size_t cap){
+ const char *s=JS_ToCString(ctx,value);if(!s)return 0;
+ snprintf(out,cap,"%s",s);JS_FreeCString(ctx,s);return 1;
+}
+static JSValue screen(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);
+ if(argc!=3||JS_IsArray(ctx,argv[2])!=1)return JS_ThrowTypeError(ctx,"screen(title, body, choices)");
+ View next={0};if(!strcopy(ctx,argv[0],next.title,sizeof next.title)||!strcopy(ctx,argv[1],next.body,sizeof next.body))return JS_EXCEPTION;
+ JSValue len=JS_GetPropertyStr(ctx,argv[2],"length");uint32_t n=0;
+ int rc=JS_ToUint32(ctx,&n,len);JS_FreeValue(ctx,len);if(rc<0)return JS_EXCEPTION;
+ if(n>VIEW_CHOICES)return JS_ThrowRangeError(ctx,"Too many choices");
+ for(uint32_t i=0;i<n;i++){JSValue v=JS_GetPropertyUint32(ctx,argv[2],i);int ok=strcopy(ctx,v,next.choices[i],sizeof next.choices[i]);JS_FreeValue(ctx,v);if(!ok)return JS_EXCEPTION;}
+ next.count=(int)n;*r->view=next;return JS_UNDEFINED;
+}
+static JSValue save(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"save requires text");
+ size_t n;const char *s=JS_ToCStringLen(ctx,&n,argv[0]);if(!s)return JS_EXCEPTION;
+ if(n>SAVE_LIMIT){JS_FreeCString(ctx,s);return JS_ThrowRangeError(ctx,"Save too large");}
+ char tmp[512],bak[512];if(snprintf(tmp,sizeof tmp,"%s.tmp",r->save_path)>=(int)sizeof tmp||snprintf(bak,sizeof bak,"%s.bak",r->save_path)>=(int)sizeof bak){JS_FreeCString(ctx,s);return JS_ThrowInternalError(ctx,"Save path too long");}
+ FILE *f=fopen(tmp,"wb");int ok=0;
+ if(f){ok=fwrite(s,1,n,f)==n;if(fclose(f))ok=0;}
+ JS_FreeCString(ctx,s);
+ if(!ok){remove(tmp);return JS_ThrowInternalError(ctx,"Save write failed");}
+ FILE *old=fopen(r->save_path,"rb");
+ if(old){fclose(old);remove(bak);if(rename(r->save_path,bak)){remove(tmp);return JS_ThrowInternalError(ctx,"Save backup failed");}}
+ if(rename(tmp,r->save_path)){rename(bak,r->save_path);remove(tmp);return JS_ThrowInternalError(ctx,"Save rename failed");}
+ return JS_UNDEFINED;
+}
+static JSValue load(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;(void)argc;(void)argv;Runtime *r=JS_GetContextOpaque(ctx);
+ FILE *f=fopen(r->save_path,"rb");if(!f){char bak[512];if(snprintf(bak,sizeof bak,"%s.bak",r->save_path)<(int)sizeof bak)f=fopen(bak,"rb");}if(!f)return JS_NULL;
+ char *s=malloc(SAVE_LIMIT+1);if(!s){fclose(f);return JS_ThrowOutOfMemory(ctx);}
+ size_t n=fread(s,1,SAVE_LIMIT+1,f);int ok=!ferror(f)&&n<=SAVE_LIMIT;fclose(f);
+ if(!ok){free(s);return JS_ThrowInternalError(ctx,"Invalid save");}
+ JSValue v=JS_NewStringLen(ctx,s,n);free(s);return v;
+}
+Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
+ memset(view,0,sizeof *view);Runtime *r=calloc(1,sizeof *r);if(!r){snprintf(view->error,sizeof view->error,"Out of memory");return NULL;}
+ r->view=view;r->save_path=save_path;
+ if(!pack_open(&r->pack,pack_path)){set_error(r,"Could not open story.pack");goto fail;}
+ r->rt=JS_NewRuntime();if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
+ JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);
+ r->ctx=JS_NewContext(r->rt);if(!r->ctx){set_error(r,"Could not create JavaScript context");goto fail;}
+ JS_SetContextOpaque(r->ctx,r);
+ JSValue g=JS_GetGlobalObject(r->ctx);
+ JS_SetPropertyStr(r->ctx,g,"readText",JS_NewCFunction(r->ctx,read_text,"readText",1));
+ JS_SetPropertyStr(r->ctx,g,"screen",JS_NewCFunction(r->ctx,screen,"screen",3));
+ JS_SetPropertyStr(r->ctx,g,"saveText",JS_NewCFunction(r->ctx,save,"saveText",1));
+ JS_SetPropertyStr(r->ctx,g,"loadText",JS_NewCFunction(r->ctx,load,"loadText",0));
+ JS_FreeValue(r->ctx,g);
+ size_t n;unsigned char *script=pack_read(&r->pack,"app.js",TEXT_LIMIT,&n);
+ if(!script){set_error(r,"Missing app.js");goto fail;}
+ r->started=clock();JSValue v=JS_Eval(r->ctx,(char*)script,n,"app.js",JS_EVAL_TYPE_GLOBAL);free(script);
+ if(!result(r,v))goto fail;
+ return r;
+fail:runtime_close(r);return NULL;
+}
+static int call(Runtime *r,const char *name,int argc,JSValue *args){
+ if(!r)return 0;
+ r->view->error[0]=0;r->started=clock();
+ JSValue g=JS_GetGlobalObject(r->ctx),fn=JS_GetPropertyStr(r->ctx,g,name);
+ JSValue v=JS_Call(r->ctx,fn,g,argc,args);JS_FreeValue(r->ctx,fn);JS_FreeValue(r->ctx,g);return result(r,v);
+}
+int runtime_choose(Runtime *r,int choice){if(!r||choice<0||choice>=r->view->count)return 0;JSValue v=JS_NewInt32(r->ctx,choice);int ok=call(r,"onChoose",1,&v);JS_FreeValue(r->ctx,v);return ok;}
+int runtime_back(Runtime *r){return call(r,"onBack",0,NULL);}
+void runtime_close(Runtime *r){if(!r)return;if(r->ctx)JS_FreeContext(r->ctx);if(r->rt)JS_FreeRuntime(r->rt);pack_close(&r->pack);free(r);}

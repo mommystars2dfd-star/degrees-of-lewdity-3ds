@@ -1,0 +1,14 @@
+#ifndef RUNTIME_H
+#define RUNTIME_H
+#include <stddef.h>
+#define VIEW_CHOICES 32
+typedef struct {
+ char title[128], body[8192], choices[VIEW_CHOICES][160], error[512];
+ int count;
+} View;
+typedef struct Runtime Runtime;
+Runtime *runtime_open(const char *pack_path,const char *save_path,View *view);
+int runtime_choose(Runtime *r,int choice);
+int runtime_back(Runtime *r);
+void runtime_close(Runtime *r);
+#endif

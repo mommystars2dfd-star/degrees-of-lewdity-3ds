@@ -1,0 +1,1 @@
+QuickJS 2024-01-13, MIT license. Source fetched from https://bellard.org/quickjs/quickjs-2024-01-13.tar.xz. One local configuration change disables Atomics only for __3DS__ to avoid requiring thread support for the single-threaded host. All other source is unmodified.

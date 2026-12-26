@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+python3 - "$tmp" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1])/'resources';(p/'passages').mkdir(parents=True)
+for i in range(17000): (p/'passages'/f'p{i:05}.txt').write_text(f'entry {i}')
+(p/'empty.txt').touch()
+(p/'large.bin').write_bytes(b'x'*1024*1024)
+PY
+python3 tools/pack.py "$tmp/resources" "$tmp/story.pack"
+cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/pack.c tests/pack_test.c -o "$tmp/test"
+"$tmp/test" "$tmp/story.pack"
+python3 - "$tmp" <<'PY'
+import pathlib,struct,sys
+p=pathlib.Path(sys.argv[1]);(p/'bad.pack').write_bytes(b'T3PACK01'+struct.pack('<I',99999))
+b=(p/'story.pack').read_bytes(); b=bytearray(b);struct.pack_into('<I',b,12+256,0xffffffff);(p/'bad-offset.pack').write_bytes(b)
+PY
+cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/pack.c tests/bad_pack_test.c -o "$tmp/bad"
+"$tmp/bad" "$tmp/bad.pack" "$tmp/bad-offset.pack"
+node tests/demo.test.cjs
+python3 tools/pack.py demo "$tmp/demo.pack"
+if test -f third_party/quickjs/quickjs.c; then
+ q=third_party/quickjs
+ for f in source/runtime.c source/pack.c "$q"/quickjs.c "$q"/libregexp.c "$q"/libunicode.c "$q"/cutils.c "$q"/libbf.c; do
+   cc -O2 -D_GNU_SOURCE -DCONFIG_VERSION='"2024-01-13"' -DCONFIG_BIGNUM -Isource -I"$q" -c "$f" -o "$tmp/$(basename "$f" .c).o"
+ done
+ cc -Isource tests/host.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/host"
+ "$tmp/host" "$tmp/demo.pack" "$tmp/save.json"
+ mkdir "$tmp/loop" "$tmp/memory"
+ printf 'while (true) {}' > "$tmp/loop/app.js"
+ printf 'let a=[]; while(true) a.push(new Uint8Array(1024*1024));' > "$tmp/memory/app.js"
+ python3 tools/pack.py "$tmp/loop" "$tmp/loop.pack"
+ python3 tools/pack.py "$tmp/memory" "$tmp/memory.pack"
+ cc -Isource tests/guard.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/guard"
+ "$tmp/guard" "$tmp/loop.pack" "$tmp/memory.pack" "$tmp/save.json"
+else
+ echo 'SKIP: actual QuickJS integration test; run tools/fetch-quickjs.sh to enable.'
+fi

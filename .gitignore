@@ -1,0 +1,8 @@
+build/
+release/
+*.3dsx
+*.elf
+*.map
+*.pack
+*.smdh
+third_party/quickjs/

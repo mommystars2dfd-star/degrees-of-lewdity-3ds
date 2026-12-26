@@ -1,0 +1,31 @@
+name: Twine3DS generic runtime
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/fetch-quickjs.sh
+      - run: tests/test.sh
+  native:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 3DS build dependencies
+        run: |
+          dkp-pacman -S --needed --noconfirm 3ds-dev
+          command -v python3 || (apt-get update && apt-get install -y python3)
+      - run: tools/fetch-quickjs.sh
+      - run: make -j2
+      - name: Build SD-card package
+        run: |
+          mkdir -p release/3ds/twine3ds
+          cp twine3ds.3dsx release/3ds/twine3ds/
+          python3 tools/pack.py demo release/3ds/twine3ds/story.pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twine3ds-runtime-smoke-test
+          path: release/
