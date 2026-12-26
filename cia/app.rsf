@@ -1,6 +1,7 @@
 BasicInfo:
   Title: Twine3DS
   ProductCode: CTR-P-TW3D
+  Logo: Homebrew
 RomFs:
   RootPath: romfs
 TitleInfo:
