@@ -26,8 +26,18 @@ jobs:
           cp twine3ds.3dsx release/3ds/twine3ds/
           python3 tools/demo_model.py demo/models
           python3 tools/pack.py demo release/3ds/twine3ds/story.pack
-      - name: Package CIA with built-in original test pack
-        run: tools/make-cia.sh
+      - name: Prepare CIA inputs
+        run: |
+          mkdir -p cia-inputs
+          cp twine3ds.elf cia-inputs/
+          cp release/3ds/twine3ds/story.pack cia-inputs/
+          icon=$(find "$DEVKITPRO" -name default_icon.png -print -quit)
+          test -f "$icon"
+          smdhtool --create "Twine3DS" "Generic dual-screen runtime test" "Twine3DS" "$icon" cia-inputs/twine3ds.smdh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cia-inputs
+          path: cia-inputs/
       - uses: actions/upload-artifact@v4
         with:
           name: twine3ds-runtime-smoke-test
@@ -39,10 +49,17 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: twine3ds-runtime-smoke-test
-          path: release
+          name: cia-inputs
+          path: cia-inputs
+      - name: Package CIA on newer Linux host
+        run: tools/make-cia.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twine3ds-cia
+          path: release/cia/twine3ds.cia
       - name: Publish direct CIA download
         env:
           GH_TOKEN: ${{ github.token }}
