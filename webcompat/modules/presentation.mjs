@@ -14,7 +14,7 @@ export function createPresentation(win,doc,screen,setModel,clearModel) {
   }
   function draw(root,title){
     const layers=[...root.querySelectorAll("img[data-native-layer]")].map(el=>el.getAttribute("src")||"");
-    if(layers.length>16||layers.some(k=>!/^models\/[A-Za-z0-9_./-]+\.rgba$/.test(k)||k.includes("..")))throw new Error("Invalid native model resource");
+    if(layers.length>16||layers.some(k=>!/^models\/[A-Za-z0-9_./-]+\.(?:rgba|rle)$/.test(k)||k.includes("..")))throw new Error("Invalid native model resource");
     const model=JSON.stringify(layers);
     if(model!==lastModel){if(layers.length)setModel(layers);else clearModel();lastModel=model;}
     const actions=[...root.querySelectorAll("a,button,input,textarea,select")].filter(el=>!el.disabled&&!el.hidden).flatMap(el=>{

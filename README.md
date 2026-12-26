@@ -47,7 +47,7 @@ SC_FORMAT_ZIP=/tmp/sugarcube.zip tests/test.sh
 python3 tools/make-sugarcube-fixture.py /tmp/sugarcube.zip /tmp/sugarcube-fixture
 python3 tools/pack.py /tmp/sugarcube-fixture story.pack
 ```
-The CIA now embeds the integrated SugarCube demonstration by default. The legacy JS-only demonstration remains a separate .3dsx artifact. The original training model changes its equipment from actual SugarCube state, and a native keyboard edits a real SugarCube textbox. The native CI artifact also includes the separate smoke-test pack. Browser storage is a bounded 256 KiB JSON map with temp/backup replacement, stored separately from the native bridge save file and namespaced by a stable browser storage key (defaults to document title). Hardware SD power-loss durability and larger save quotas have not been verified. To run it once the Homebrew Launcher build is working, replace only the test story.pack in the SD-card installation and back up any previous test saves. This is not an installable game; it contains an original three-passage fixture, opens the real engine, and adapts its text and links to the current native console UI. The top-screen model is explicitly selected by ordered HTML img elements with data-native-layer and a models/*.rgba resource key. No automatic inference of arbitrary web artwork is performed.
+The CIA now embeds the integrated SugarCube demonstration by default. The legacy JS-only demonstration remains a separate .3dsx artifact. The original training model changes its equipment from actual SugarCube state, and a native keyboard edits a real SugarCube textbox. The native CI artifact also includes the separate smoke-test pack. Browser storage is a bounded 256 KiB JSON map with temp/backup replacement, stored separately from the native bridge save file and namespaced by a stable browser storage key (defaults to document title). Hardware SD power-loss durability and larger save quotas have not been verified. To run it once the Homebrew Launcher build is working, replace only the test story.pack in the SD-card installation and back up any previous test saves. This is not an installable game; it contains an original three-passage fixture, opens the real engine, and adapts its text and links to the current native console UI. The top-screen model is explicitly selected by ordered HTML img elements with data-native-layer and a models/*.rgba or models/*.rle resource key. No automatic inference of arbitrary web artwork is performed.
 
 ## Model display API
 Call setModel([resourceKey, ...]) to composite up to 16 ordered, full-screen 400x240 straight RGBA layers. Each layer is read on demand and freed immediately; one opaque framebuffer is retained. Use clearModel() to return to standard story layout. The generated robot model is an original fixture for testing layered rendering, not a game-specific character model. Native UI is a console smoke test, not the future styled layout.
@@ -55,3 +55,20 @@ Call setModel([resourceKey, ...]) to composite up to 16 ordered, full-screen 400
 
 ## Native controls and model demonstration
 Install the CIA using FBI. On the original fixture, select Continue to display the original robot and expose the Call sign text field. Press A on the field to use the 3DS software keyboard, choose Open model, and toggle gear. Save test uses SugarCube's real Save.slots API. On relaunch, Load test restores the selected passage and model state. Use L/R to scroll, B for history, D-pad or touch to select, and START to return to HOME. If an external story.pack exists it takes precedence over the embedded test.
+
+## Pack a small, independently authored self-contained HTML export
+On a computer with Python 3.9+:
+```sh
+tools/fetch-webcompat.sh
+python3 tools/pack-html.py my-export.html story.pack --layers my-rgba-layers
+```
+Place the resulting story.pack in /3ds/twine3ds/ (back up other packs and saves first). The optional layers directory can contain 400x240 RGBA layers or lossless RLE1 compressed layers. The image converter accepts .rgba or .rle output extensions. To convert an independently supplied PNG:
+```sh
+python3 -m pip install Pillow
+python3 tools/image-layer.py my-image.png my-rgba-layers/body.rgba
+```
+The importer now externalizes escaped passage bodies into individual resource records and loads them lazily through DOM textContent getters. The desktop compiler accepts up to 128 MiB input, with a 2 MiB limit on the resulting startup HTML and individual text payloads. External script references are rejected rather than silently omitted. It does not convert arbitrary CSS, infer sprite positions, or establish compatibility with arbitrary browser games.
+
+
+## Bounded resource access and memory diagnostics
+`resourceSize(key)` returns a byte count or null. `readResource(key, offset, length)` returns an ArrayBuffer of a bounded range (maximum 256 KiB per call), without loading the full file. The pack index remains seekable on SD. The C host tracks QuickJS allocation high water and payload bytes read. A regression fixture has 99 passages and approximately 7.1 MB of passage text; its measured desktop cold-start resource payload was approximately 1.0 MB and QuickJS peak about 9.1 MB. These measurements are not physical hardware measurements, and startup metadata, global scripts, active passage output, and total DOM remain memory-limited.

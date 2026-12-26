@@ -15,8 +15,9 @@ static void wait_for(Runtime *r,View *v,const char *body,int choices){
  check(0,v,body);
 }
 int main(int argc,char **argv){
- assert(argc==3);View v;Runtime *r=runtime_open(argv[1],argv[2],&v);
+ assert(argc==3||argc==4);View v;Runtime *r=runtime_open(argv[1],argv[2],&v);
  check(r!=NULL,&v,"open");wait_for(r,&v,"Ready.",2);
+ if(argc==4){RuntimeStats stats;assert(runtime_stats(r,&stats));printf("Cold engine: peak QuickJS heap %zu bytes; resource bytes read %llu\n",stats.heap_peak,(unsigned long long)stats.resource_bytes);check(stats.resource_bytes<2*1024*1024&&stats.heap_peak<20*1024*1024,&v,"lazy startup read budget");}
  check(strstr(v.title,"SugarCube 2.36.1")&&!strcmp(v.choices[0],"Continue")&&!v.error[0]&&!v.model,&v,"boot");
  runtime_choose(r,0);wait_for(r,&v,"Value: 10",3);
  check(!v.error[0]&&v.model&&v.input[0],&v,"click, model and macro state");

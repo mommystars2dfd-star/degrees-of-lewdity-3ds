@@ -36,7 +36,7 @@ jobs:
           tools/fetch-sugarcube.sh /tmp/sugarcube.zip
           mkdir -p release/sugarcube-compatibility
           python3 tools/make-sugarcube-fixture.py /tmp/sugarcube.zip /tmp/sugarcube-fixture
-          python3 tools/pack.py /tmp/sugarcube-fixture release/sugarcube-compatibility/story.pack
+          python3 tools/pack-html.py /tmp/sugarcube-fixture/fixtures/sugarcube.html release/sugarcube-compatibility/story.pack --layers /tmp/sugarcube-fixture/models --engine-license /tmp/sugarcube-fixture/modules/sugarcube-LICENSE
       - name: Prepare CIA inputs
         run: |
           mkdir -p cia-inputs
@@ -76,4 +76,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="runtime-test-${GITHUB_SHA:0:8}"
-          gh release create "$tag" release/cia/twine3ds.cia --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "Twine3DS runtime test ${GITHUB_SHA:0:8}" --notes "Generic SugarCube runtime test: native top-screen model, bottom-screen controls, text input and save/load. Includes only an independently authored demonstration. Requires CFW. Hardware verification of this build is pending."
+          gh release create "$tag" release/cia/twine3ds.cia --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "Twine3DS runtime test ${GITHUB_SHA:0:8}" --notes "Generic SugarCube runtime test: lazy passages, compressed model layers, native top-screen model, bottom-screen controls, text input and save/load. Includes only an independently authored demonstration. Requires CFW. Hardware verification of this build is pending."

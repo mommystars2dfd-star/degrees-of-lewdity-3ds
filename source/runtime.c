@@ -10,21 +10,22 @@
 #define TEXT_LIMIT (2u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
 #define JS_LIMIT (20u*1024*1024)
-struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; unsigned revision; };
+struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; unsigned revision; size_t heap_current,heap_peak; };
 /* Track allocations without relying on malloc_usable_size (unavailable on 3DS). */
 typedef union { max_align_t alignment; size_t size; } AllocHeader;
 static size_t mem_size(const void *p){return p?((const AllocHeader*)p-1)->size:0;}
+static void mem_track(JSMallocState *s){Runtime *r=s->opaque;if(r){r->heap_current=s->malloc_size;if(r->heap_current>r->heap_peak)r->heap_peak=r->heap_current;}}
 static void *mem_alloc(JSMallocState *s,size_t n){
     if(!n||n>SIZE_MAX-sizeof(AllocHeader))return NULL;
     size_t total=n+sizeof(AllocHeader);
     if(s->malloc_size>s->malloc_limit||total>s->malloc_limit-s->malloc_size)return NULL;
     AllocHeader *p=malloc(total);if(!p)return NULL;
-    p->size=n;s->malloc_count++;s->malloc_size+=total;return p+1;
+    p->size=n;s->malloc_count++;s->malloc_size+=total;mem_track(s);return p+1;
 }
 static void mem_free(JSMallocState *s,void *ptr){
     if(!ptr)return;
     AllocHeader *p=(AllocHeader*)ptr-1;
-    s->malloc_size-=p->size+sizeof(AllocHeader);s->malloc_count--;free(p);
+    s->malloc_size-=p->size+sizeof(AllocHeader);s->malloc_count--;mem_track(s);free(p);
 }
 static void *mem_realloc(JSMallocState *s,void *ptr,size_t n){
     if(!ptr)return mem_alloc(s,n);
@@ -35,7 +36,7 @@ static void *mem_realloc(JSMallocState *s,void *ptr,size_t n){
     size_t base=s->malloc_size-old;
     if(base>s->malloc_limit||total>s->malloc_limit-base)return NULL;
     p=realloc(p,total);if(!p)return NULL;
-    p->size=n;s->malloc_size=base+total;return p+1;
+    p->size=n;s->malloc_size=base+total;mem_track(s);return p+1;
 }
 static const JSMallocFunctions allocator={mem_alloc,mem_free,mem_realloc,mem_size};
 static int timeout(JSRuntime *rt,void *opaque){
@@ -61,6 +62,23 @@ static JSValue read_text(JSContext *ctx,JSValueConst self,int argc,JSValueConst 
  size_t n;unsigned char *buf=pack_read(&r->pack,name,TEXT_LIMIT,&n);JS_FreeCString(ctx,name);
  if(!buf)return JS_ThrowReferenceError(ctx,"Resource unavailable or too large");
  JSValue v=JS_NewStringLen(ctx,(char*)buf,n);free(buf);return v;
+}
+static JSValue resource_size(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"resourceSize(key)");
+ const char *key=JS_ToCString(ctx,argv[0]);if(!key)return JS_EXCEPTION;
+ uint32_t n;int ok=pack_resource_size(&r->pack,key,&n);JS_FreeCString(ctx,key);
+ return ok?JS_NewInt64(ctx,n):JS_NULL;
+}
+static JSValue read_resource(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=3)return JS_ThrowTypeError(ctx,"readResource(key, offset, length)");
+ int64_t start,n;
+ if(JS_ToInt64(ctx,&start,argv[1])||JS_ToInt64(ctx,&n,argv[2]))return JS_EXCEPTION;
+ if(start<0||start>UINT32_MAX||n<0||n>256*1024)return JS_ThrowRangeError(ctx,"Resource range exceeds limit");
+ const char *key=JS_ToCString(ctx,argv[0]);if(!key)return JS_EXCEPTION;
+ unsigned char *buf=malloc(n?(size_t)n:1);if(!buf){JS_FreeCString(ctx,key);return JS_ThrowOutOfMemory(ctx);}
+ int ok=pack_read_range(&r->pack,key,(uint32_t)start,buf,(size_t)n);JS_FreeCString(ctx,key);
+ if(!ok){free(buf);return JS_ThrowReferenceError(ctx,"Invalid resource range");}
+ JSValue value=JS_NewArrayBufferCopy(ctx,buf,(size_t)n);free(buf);return value;
 }
 static int strcopy(JSContext *ctx,JSValueConst value,char *out,size_t cap){
  const char *s=JS_ToCString(ctx,value);if(!s)return 0;
@@ -99,8 +117,9 @@ static JSValue set_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst 
   JSValue value=JS_GetPropertyUint32(ctx,argv[0],i);
   const char *key=JS_ToCString(ctx,value);JS_FreeValue(ctx,value);
   if(!key){free(next);return JS_EXCEPTION;}
-  size_t size;unsigned char *rgba=pack_read(&r->pack,key,MODEL_LAYER_BYTES,&size);JS_FreeCString(ctx,key);
-  if(!rgba||!model_overlay(next,rgba,size)){free(rgba);free(next);return JS_ThrowTypeError(ctx,"Missing/invalid model layer");}
+  size_t keylen=strlen(key);int rle=keylen>4&&!strcmp(key+keylen-4,".rle");
+  size_t size;unsigned char *rgba=pack_read(&r->pack,key,rle?MODEL_RLE_LIMIT:MODEL_LAYER_BYTES,&size);JS_FreeCString(ctx,key);
+  if(!rgba||!(rle?model_overlay_rle(next,rgba,size):model_overlay(next,rgba,size))){free(rgba);free(next);return JS_ThrowTypeError(ctx,"Missing/invalid model layer");}
   free(rgba);
   if(timeout(r->rt,r)){free(next);return JS_ThrowInternalError(ctx,"Model composition time budget exhausted");}
  }
@@ -176,12 +195,14 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  memset(view,0,sizeof *view);Runtime *r=calloc(1,sizeof *r);if(!r){snprintf(view->error,sizeof view->error,"Out of memory");return NULL;}
  r->view=view;r->save_path=save_path;
  if(!pack_open(&r->pack,pack_path)){set_error(r,"Could not open story.pack");goto fail;}
- r->rt=JS_NewRuntime2(&allocator,NULL);if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
+ r->rt=JS_NewRuntime2(&allocator,r);if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
  JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);JS_SetModuleLoaderFunc(r->rt,NULL,module_loader,r);
  r->ctx=JS_NewContext(r->rt);if(!r->ctx){set_error(r,"Could not create JavaScript context");goto fail;}
  JS_SetContextOpaque(r->ctx,r);
  JSValue g=JS_GetGlobalObject(r->ctx);
  JS_SetPropertyStr(r->ctx,g,"readText",JS_NewCFunction(r->ctx,read_text,"readText",1));
+ JS_SetPropertyStr(r->ctx,g,"resourceSize",JS_NewCFunction(r->ctx,resource_size,"resourceSize",1));
+ JS_SetPropertyStr(r->ctx,g,"readResource",JS_NewCFunction(r->ctx,read_resource,"readResource",3));
  JS_SetPropertyStr(r->ctx,g,"screen",JS_NewCFunction(r->ctx,screen,"screen",3));
  JS_SetPropertyStr(r->ctx,g,"saveText",JS_NewCFunction(r->ctx,save,"saveText",1));
  JS_SetPropertyStr(r->ctx,g,"loadText",JS_NewCFunction(r->ctx,load,"loadText",0));
@@ -217,4 +238,5 @@ int runtime_tick(Runtime *r){
  if(JS_IsFunction(r->ctx,fn))result(r,JS_Call(r->ctx,fn,g,0,NULL));
  JS_FreeValue(r->ctx,fn);JS_FreeValue(r->ctx,g);return before!=r->revision;
 }
+int runtime_stats(Runtime *r,RuntimeStats *stats){if(!r||!stats)return 0;*stats=(RuntimeStats){r->heap_current,r->heap_peak,r->pack.bytes_read};return 1;}
 void runtime_close(Runtime *r){if(!r)return;if(r->ctx)JS_FreeContext(r->ctx);if(r->rt)JS_FreeRuntime(r->rt);pack_close(&r->pack);free(r->model);r->view->model=NULL;free(r);}

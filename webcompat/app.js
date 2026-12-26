@@ -1,6 +1,11 @@
 // Original generic browser-runtime smoke test, no third-party game content.
 (async () => {
   const {createBrowser}=await import("modules/browser.mjs");
+  const key="fixtures/page.html", size=resourceSize(key);
+  const head=new Uint8Array(readResource(key,0,9));
+  if(size<9||String.fromCharCode(...head)!=="<!doctype")throw new Error("Resource range content");
+  let rejected=false;try{readResource(key,size-1,2);}catch(e){rejected=true;}
+  if(!rejected||resourceSize("missing")!==null)throw new Error("Invalid range accepted");
   let clock=1000;
   const {window:win,document:doc,storage,runTimers}=createBrowser(readText("fixtures/page.html"),{now:()=>clock,storageKey:"generic-browser-smoke-test"});
   // Load unmodified upstream jQuery in the emulated document.

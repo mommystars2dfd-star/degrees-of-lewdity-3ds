@@ -17,5 +17,7 @@ int runtime_back(Runtime *r);
 int runtime_text(Runtime *r,int choice,const char *text);
 /* Drive asynchronous callbacks; return nonzero if the view changed. */
 int runtime_tick(Runtime *r);
+typedef struct { size_t heap_current,heap_peak; uint64_t resource_bytes; } RuntimeStats;
+int runtime_stats(Runtime *r,RuntimeStats *stats);
 void runtime_close(Runtime *r);
 #endif
