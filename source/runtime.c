@@ -8,8 +8,11 @@
 #include <time.h>
 #include <stdint.h>
 #define TEXT_LIMIT (2u*1024*1024)
+#define SCRIPT_LIMIT (8u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
+#ifndef JS_LIMIT
 #define JS_LIMIT (20u*1024*1024)
+#endif
 #define JS_NATIVE_MAX (40u*1024*1024)
 #ifdef __3DS__
 extern uint32_t __ctru_heap_size;
@@ -60,12 +63,18 @@ static int result(Runtime *r,JSValue value){
  }
  return ok;
 }
-static JSValue read_text(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
- (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"readText requires one resource key");
+static JSValue read_text_limit(JSContext *ctx,int argc,JSValueConst *argv,size_t limit){
+ Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"read requires one resource key");
  const char *name=JS_ToCString(ctx,argv[0]);if(!name)return JS_EXCEPTION;
- size_t n;unsigned char *buf=pack_read(&r->pack,name,TEXT_LIMIT,&n);JS_FreeCString(ctx,name);
+ size_t n;unsigned char *buf=pack_read(&r->pack,name,limit,&n);JS_FreeCString(ctx,name);
  if(!buf)return JS_ThrowReferenceError(ctx,"Resource unavailable or too large");
  JSValue v=JS_NewStringLen(ctx,(char*)buf,n);free(buf);return v;
+}
+static JSValue read_text(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;return read_text_limit(ctx,argc,argv,TEXT_LIMIT);
+}
+static JSValue read_script(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;return read_text_limit(ctx,argc,argv,SCRIPT_LIMIT);
 }
 static JSValue resource_size(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
  (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"resourceSize(key)");
@@ -214,6 +223,7 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  JS_SetContextOpaque(r->ctx,r);
  JSValue g=JS_GetGlobalObject(r->ctx);
  JS_SetPropertyStr(r->ctx,g,"readText",JS_NewCFunction(r->ctx,read_text,"readText",1));
+ JS_SetPropertyStr(r->ctx,g,"readScript",JS_NewCFunction(r->ctx,read_script,"readScript",1));
  JS_SetPropertyStr(r->ctx,g,"resourceSize",JS_NewCFunction(r->ctx,resource_size,"resourceSize",1));
  JS_SetPropertyStr(r->ctx,g,"readResource",JS_NewCFunction(r->ctx,read_resource,"readResource",3));
  JS_SetPropertyStr(r->ctx,g,"screen",JS_NewCFunction(r->ctx,screen,"screen",3));

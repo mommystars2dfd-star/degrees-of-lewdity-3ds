@@ -27,11 +27,13 @@ if a.large:
   passages.append((f"Dormant-{i:03d}",f"Original synthetic payload {i} " + "unused test data. "*4096))
 if a.many:
  for i in range(16981):
-  passages.append((f"Independent-{i:05d}",f"Original test {i}." ))
+  passages.append((f"Independent-{i:05d}",f"Original test {i}. "+("generic payload. "*123)))
 story='<tw-storydata name="Passthrough Test" startnode="1" creator="Twine" creator-version="2.3.16" ifid="C4D1D51F-56D4-4DBE-9BB0-EA37C15488A8" format="SugarCube" format-version="2.36.1" options="" hidden><style role="stylesheet" id="twine-user-stylesheet" type="text/twine-css"></style><script role="script" id="twine-user-script" type="text/twine-javascript"></script>'
+parts=[story]
 for i,(name,body) in enumerate(passages,1):
- story+=f'<tw-passagedata pid="{i}" name="{name}" tags="" position="{i*200},100" size="100,100">{htmlutil.escape(body,quote=False)}</tw-passagedata>'
-story+='</tw-storydata>'
+ parts.append(f'<tw-passagedata pid="{i}" name="{name}" tags="" position="{i*200},100" size="100,100">{htmlutil.escape(body,quote=False)}</tw-passagedata>')
+parts.append('</tw-storydata>')
+story="".join(parts)
 subprocess.run([sys.executable,str(root/"tools"/"demo_model.py"),str(a.output/"models")],check=True)
 for layer in (a.output/"models").glob("*.rgba"):layer.unlink()
 html=fmt["source"].replace("{{STORY_NAME}}","Passthrough Test").replace("{{STORY_DATA}}",story)

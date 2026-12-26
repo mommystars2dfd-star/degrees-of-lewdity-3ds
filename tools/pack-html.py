@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 from pack import make_pack
 from layercodec import validate_rle
 LIMIT=2*1024*1024
+SCRIPT_LIMIT=8*1024*1024
 MAX_SOURCE=128*1024*1024
 LAYER_SIZE=400*240*4
 class Inspect(HTMLParser):
@@ -12,7 +13,7 @@ class Inspect(HTMLParser):
         super().__init__(convert_charrefs=False)
         self.source=source;self.lines=[0]
         self.lines.extend(i+1 for i,ch in enumerate(source) if ch=="\n")
-        self.story=False;self.in_story=False;self.startnode="";self.format_version="";self.external=[];self.passages=[];self.current=None
+        self.story=False;self.in_story=False;self.startnode="";self.format_version="";self.external=[];self.passages=[];self.current=None;self.blocks=[];self.block=None
     def pos(self):
         line,col=self.getpos();return self.lines[line-1]+col
     def handle_starttag(self,tag,attrs):
@@ -22,11 +23,16 @@ class Inspect(HTMLParser):
             if self.story or self.in_story:raise ValueError("Multiple story containers")
             self.story=attrs.get("format","").lower()=="sugarcube";self.in_story=True;self.startnode=attrs.get("startnode","");self.format_version=attrs.get("format-version","")
         if tag=="script" and attrs.get("src"):self.external.append(attrs["src"])
+        if self.in_story and tag in ("script","style"):
+            start=self.pos();self.block=(tag,start,start+len(self.get_starttag_text()))
         if tag=="tw-passagedata" and self.in_story:
             if "data-t3-resource" in attrs:raise ValueError("Input already contains lazy passage markers")
             start=self.pos();end=start+len(self.get_starttag_text())
             self.current=(start,end,attrs)
     def handle_endtag(self,tag):
+        if self.block and self.block[0]==tag:
+            kind,start,end=self.block;stop=self.pos();close=self.source.find(">",stop)+1
+            self.blocks.append((start,end,stop,close,kind));self.block=None
         if self.current is not None:
             if tag!="tw-passagedata":raise ValueError("Unexpected markup inside passage")
             start,end,attrs=self.current;stop=self.pos()
@@ -47,7 +53,7 @@ def split_passages(text,stage,allow_external=False):
         if not key or key.startswith("/") or ":" in key or "\\" in key or any(x in ("",".","..") for x in key.split("/")) or not key.endswith(".js"):raise ValueError("External script must be a local relative .js resource")
     if not check.passages:raise ValueError("No passages found")
     payloads=stage/"passages";payloads.mkdir()
-    parts=[];last=0;total=0;catalog=[]
+    parts=[];last=0;total=0;catalog=[];replacements=[]
     compact=len(check.passages)>1000 and check.format_version=="2.36.1"
     for i,(start,end,stop,close,attrs) in enumerate(check.passages):
         key=f"passages/{i:06d}.txt"
@@ -61,10 +67,19 @@ def split_passages(text,stage,allow_external=False):
             if not attrs.get("name"):raise ValueError("Missing passage name")
             catalog.append([attrs["name"],attrs.get("tags") or "",i,attrs.get("pid") or ""])
         if compact and regular and not is_start:
-            parts.append(text[last:start])
+            replacements.append((start,close,""))
         else:
-            parts.extend((text[last:end-1],f' data-t3-resource="{key}">',text[stop:close]))
-        last=close
+            replacements.append((start,close,text[start:end-1]+f' data-t3-resource="{key}">'+text[stop:close]))
+    for i,(start,end,stop,close,kind) in enumerate(check.blocks):
+        content=text[end:stop].encode("utf-8")
+        if len(content)>(SCRIPT_LIMIT if kind=="script" else LIMIT):raise ValueError(f"Story {kind} block exceeds native resource limit")
+        if not content:continue
+        key=f"fixtures/story-{kind}-{i:06d}.txt"
+        (stage/key).write_bytes(content)
+        replacements.append((start,close,text[start:end-1]+f' data-t3-{kind}="{key}">'+text[stop:close]))
+    for start,close,replacement in sorted(replacements):
+        if start<last:raise ValueError("Overlapping story data")
+        parts.extend((text[last:start],replacement));last=close
     parts.append(text[last:])
     if compact:
         raw=json.dumps(catalog,ensure_ascii=False,separators=(",",":")).encode("utf-8")

@@ -12,6 +12,11 @@ const nativeScreen=screen;
     let override;
     Object.defineProperty(element,"textContent",{configurable:true,get(){return override===undefined?readText(key):override;},set(value){override=value==null?"":String(value);}});
   }
+  for(const element of doc.querySelectorAll("tw-storydata script[data-t3-script],tw-storydata style[data-t3-style]")){
+    const script=element.localName==="script",key=element.getAttribute(script?"data-t3-script":"data-t3-style");
+    if(!/^fixtures\/story-(?:script|style)-\d{6}\.txt$/.test(key))throw new Error("Invalid lazy story block");
+    let override;Object.defineProperty(element,"textContent",{configurable:true,get(){return override===undefined?(script?readScript(key):readText(key)):override;},set(v){override=v==null?"":String(v);}});
+  }
   const compact=resourceSize("fixtures/passage-catalog.json")!==null;
   if(compact){
     const rows=JSON.parse(readText("fixtures/passage-catalog.json"));
@@ -63,7 +68,7 @@ const nativeScreen=screen;
         if(src){
           const key=src.replace(/^\.\//,"");
           if(!key||key.startsWith("/")||key.includes(":")||key.includes("\\")||key.split("/").some(x=>!x||x==="."||x==="..")||!key.endsWith(".js"))throw new Error("Unsupported external script path");
-          (0,eval)(readText(key));
+          (0,eval)(readScript(key));
         }else {
           let code=element.textContent;
           if(compact&&code.includes("Story=function(){var _passages={}")){

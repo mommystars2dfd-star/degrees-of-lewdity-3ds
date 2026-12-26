@@ -60,13 +60,25 @@ if test -f third_party/quickjs/quickjs.c; then
 import pathlib,sys,zipfile
 p=pathlib.Path(sys.argv[1])
 f=p/'many-sc/fixtures/sugarcube.html'
-s=f.read_text();s=s.replace("</head>",'<script src="scripts/check.js"></script></head>',1).replace("Ready.","Ready. External: &lt;&lt;print globalThis.offlineProbe&gt;&gt;",1);f.write_text(s)
+s=f.read_text();s=s.replace('type="text/twine-javascript"></script>','type="text/twine-javascript">/*'+(" generic comment "*330000)+'*/ globalThis.scriptFixture=42;</script>',1);s=s.replace("</head>",'<script src="scripts/check.js"></script></head>',1).replace("Ready.","Ready. External: &lt;&lt;print globalThis.offlineProbe&gt;&gt; Script: &lt;&lt;print globalThis.scriptFixture&gt;&gt;",1);f.write_text(s)
 with zipfile.ZipFile(p/'assets.zip','w') as z:
  z.writestr('root/scripts/check.js','globalThis.offlineProbe=new Uint8Array(readResource("img/test-162706.png",0,1))[0];')
  for i in range(162707):z.writestr(f'root/img/test-{i:06d}.png',b'x')
 PYTEST
      python3 tools/pack-html.py "$tmp/many-sc/fixtures/sugarcube.html" "$tmp/many-sc.pack" --layers "$tmp/many-sc/models" --assets-zip "$tmp/assets.zip" --asset-prefix root
-     "$tmp/sugarcube" "$tmp/many-sc.pack" "$tmp/many-sc-save.json" assets
+     cc -O2 -D_GNU_SOURCE -DCONFIG_VERSION='"2024-01-13"' -DCONFIG_BIGNUM -DJS_LIMIT='(40u*1024*1024)' -Isource -I"$q" -c source/runtime.c -o "$tmp/runtime40.bin"
+     cc -Isource tests/sugarcube.c "$tmp/runtime40.bin" "$tmp/pack.o" "$tmp/model.o" "$tmp/quickjs.o" "$tmp/libregexp.o" "$tmp/libunicode.o" "$tmp/cutils.o" "$tmp/libbf.o" -lm -ldl -lpthread -o "$tmp/sugarcube40"
+     "$tmp/sugarcube40" "$tmp/many-sc.pack" "$tmp/many-sc-save.json" combined
+     python3 tools/make-sugarcube-fixture.py "$SC_FORMAT_ZIP" "$tmp/script-sc"
+     python3 - "$tmp" <<'PYTEST'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1])/'script-sc/fixtures/sugarcube.html'
+s=p.read_text().replace('type="text/twine-javascript"></script>','type="text/twine-javascript">/*'+(' generic comment '*330000)+'*/ globalThis.scriptFixture=42;</script>',1)
+s=s.replace("Ready.","Ready. Script: &lt;&lt;print globalThis.scriptFixture&gt;&gt;",1)
+p.write_text(s)
+PYTEST
+     python3 tools/pack-html.py "$tmp/script-sc/fixtures/sugarcube.html" "$tmp/script-sc.pack" --layers "$tmp/script-sc/models"
+     "$tmp/sugarcube" "$tmp/script-sc.pack" "$tmp/script-sc-save.json" script
    else
      echo 'SKIP: upstream SugarCube test; set SC_FORMAT_ZIP to the pinned release ZIP.'
    fi
