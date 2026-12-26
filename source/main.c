@@ -60,6 +60,7 @@ int main(void){
      if(k&KEY_TOUCH){touchPosition t;hidTouchRead(&t);int tr=t.py/8;if(tr>=row&&tr<row+16){int i=(selected/8)*8+(tr-row)/2;if(i<view.count){runtime_choose(r,i);selected=scroll=0;}}}
      row=render(&top,&bottom,selected,scroll);
    }
+   if(runtime_tick(r)){if(selected>=view.count)selected=0;row=render(&top,&bottom,selected,scroll);}
    gspWaitForVBlank();
  }
  runtime_close(r);if(mounted)romfsExit();gfxExit();return 0;

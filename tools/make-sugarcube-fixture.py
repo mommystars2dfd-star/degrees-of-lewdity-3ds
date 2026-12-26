@@ -18,8 +18,8 @@ with zipfile.ZipFile(a.release_zip) as z:
 story='''<tw-storydata name="Passthrough Test" startnode="1" creator="Twine" creator-version="2.3.16" ifid="C4D1D51F-56D4-4DBE-9BB0-EA37C15488A8" format="SugarCube" format-version="2.36.1" options="" hidden>
 <style role="stylesheet" id="twine-user-stylesheet" type="text/twine-css"></style>
 <script role="script" id="twine-user-script" type="text/twine-javascript"></script>
-<tw-passagedata pid="1" name="Start" tags="" position="100,100" size="100,100">&lt;&lt;set $n = 7&gt;&gt;Ready. [[Continue-&gt;Next]]</tw-passagedata>
-<tw-passagedata pid="2" name="Next" tags="" position="300,100" size="100,100">&lt;&lt;set $n += 3&gt;&gt;Value: &lt;&lt;print $n&gt;&gt;</tw-passagedata>
+<tw-passagedata pid="1" name="Start" tags="" position="100,100" size="100,100">&lt;&lt;set $n = 7&gt;&gt;Ready. [[Continue-&gt;Next]] &lt;&lt;link "Load test"&gt;&gt;&lt;&lt;run Save.slots.load(0)&gt;&gt;&lt;&lt;/link&gt;&gt;</tw-passagedata>
+<tw-passagedata pid="2" name="Next" tags="" position="300,100" size="100,100">&lt;&lt;set $n += 3&gt;&gt;Value: &lt;&lt;print $n&gt;&gt; &lt;&lt;link "Save test"&gt;&gt;&lt;&lt;run Save.slots.save(0)&gt;&gt;&lt;&lt;/link&gt;&gt;</tw-passagedata>
 </tw-storydata>'''
 html=fmt["source"].replace("{{STORY_NAME}}","Passthrough Test").replace("{{STORY_DATA}}",story)
 (a.output/"fixtures").mkdir(exist_ok=True)

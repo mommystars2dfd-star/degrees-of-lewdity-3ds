@@ -10,7 +10,7 @@
 #define TEXT_LIMIT (2u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
 #define JS_LIMIT (20u*1024*1024)
-struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; };
+struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; unsigned revision; };
 /* Track allocations without relying on malloc_usable_size (unavailable on 3DS). */
 typedef union { max_align_t alignment; size_t size; } AllocHeader;
 static size_t mem_size(const void *p){return p?((const AllocHeader*)p-1)->size:0;}
@@ -41,7 +41,7 @@ static const JSMallocFunctions allocator={mem_alloc,mem_free,mem_realloc,mem_siz
 static int timeout(JSRuntime *rt,void *opaque){
  (void)rt;Runtime *r=opaque;return (clock()-r->started)>2*CLOCKS_PER_SEC;
 }
-static void set_error(Runtime *r,const char *s){snprintf(r->view->error,sizeof(r->view->error),"%s",s);}
+static void set_error(Runtime *r,const char *s){snprintf(r->view->error,sizeof(r->view->error),"%s",s);r->revision++;}
 static int result(Runtime *r,JSValue value){
  int ok=!JS_IsException(value);
  if(!ok){JSValue e=JS_GetException(r->ctx);const char *s=JS_ToCString(r->ctx,e);set_error(r,s?s:"JavaScript error");if(s)JS_FreeCString(r->ctx,s);JS_FreeValue(r->ctx,e);}
@@ -74,11 +74,11 @@ static JSValue screen(JSContext *ctx,JSValueConst self,int argc,JSValueConst *ar
  int rc=JS_ToUint32(ctx,&n,len);JS_FreeValue(ctx,len);if(rc<0)return JS_EXCEPTION;
  if(n>VIEW_CHOICES)return JS_ThrowRangeError(ctx,"Too many choices");
  for(uint32_t i=0;i<n;i++){JSValue v=JS_GetPropertyUint32(ctx,argv[2],i);int ok=strcopy(ctx,v,next.choices[i],sizeof next.choices[i]);JS_FreeValue(ctx,v);if(!ok)return JS_EXCEPTION;}
- next.count=(int)n;*r->view=next;return JS_UNDEFINED;
+ next.count=(int)n;*r->view=next;r->revision++;return JS_UNDEFINED;
 }
 static JSValue clear_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
  (void)self;(void)argc;(void)argv;Runtime *r=JS_GetContextOpaque(ctx);
- free(r->model);r->model=NULL;r->view->model=NULL;return JS_UNDEFINED;
+ free(r->model);r->model=NULL;r->view->model=NULL;r->revision++;return JS_UNDEFINED;
 }
 static JSValue set_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
  (void)self;Runtime *r=JS_GetContextOpaque(ctx);
@@ -97,29 +97,59 @@ static JSValue set_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst 
   free(rgba);
   if(timeout(r->rt,r)){free(next);return JS_ThrowInternalError(ctx,"Model composition time budget exhausted");}
  }
- free(r->model);r->model=next;r->view->model=next;return JS_UNDEFINED;
+ free(r->model);r->model=next;r->view->model=next;r->revision++;return JS_UNDEFINED;
 }
-static JSValue save(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
- (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"save requires text");
- size_t n;const char *s=JS_ToCStringLen(ctx,&n,argv[0]);if(!s)return JS_EXCEPTION;
+static JSValue write_save(JSContext *ctx,const char *path,JSValueConst value){
+ size_t n;const char *s=JS_ToCStringLen(ctx,&n,value);if(!s)return JS_EXCEPTION;
  if(n>SAVE_LIMIT){JS_FreeCString(ctx,s);return JS_ThrowRangeError(ctx,"Save too large");}
- char tmp[512],bak[512];if(snprintf(tmp,sizeof tmp,"%s.tmp",r->save_path)>=(int)sizeof tmp||snprintf(bak,sizeof bak,"%s.bak",r->save_path)>=(int)sizeof bak){JS_FreeCString(ctx,s);return JS_ThrowInternalError(ctx,"Save path too long");}
+ char tmp[512],bak[512];if(snprintf(tmp,sizeof tmp,"%s.tmp",path)>=(int)sizeof tmp||snprintf(bak,sizeof bak,"%s.bak",path)>=(int)sizeof bak){JS_FreeCString(ctx,s);return JS_ThrowInternalError(ctx,"Save path too long");}
  FILE *f=fopen(tmp,"wb");int ok=0;
  if(f){ok=fwrite(s,1,n,f)==n;if(fclose(f))ok=0;}
  JS_FreeCString(ctx,s);
  if(!ok){remove(tmp);return JS_ThrowInternalError(ctx,"Save write failed");}
- FILE *old=fopen(r->save_path,"rb");
- if(old){fclose(old);remove(bak);if(rename(r->save_path,bak)){remove(tmp);return JS_ThrowInternalError(ctx,"Save backup failed");}}
- if(rename(tmp,r->save_path)){rename(bak,r->save_path);remove(tmp);return JS_ThrowInternalError(ctx,"Save rename failed");}
+ FILE *old=fopen(path,"rb");
+ if(old){fclose(old);remove(bak);if(rename(path,bak)){remove(tmp);return JS_ThrowInternalError(ctx,"Save backup failed");}}
+ if(rename(tmp,path)){rename(bak,path);remove(tmp);return JS_ThrowInternalError(ctx,"Save rename failed");}
  return JS_UNDEFINED;
 }
-static JSValue load(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
- (void)self;(void)argc;(void)argv;Runtime *r=JS_GetContextOpaque(ctx);
- FILE *f=fopen(r->save_path,"rb");if(!f){char bak[512];if(snprintf(bak,sizeof bak,"%s.bak",r->save_path)<(int)sizeof bak)f=fopen(bak,"rb");}if(!f)return JS_NULL;
+static JSValue read_save(JSContext *ctx,const char *path){
+ FILE *f=fopen(path,"rb");if(!f){char bak[512];if(snprintf(bak,sizeof bak,"%s.bak",path)<(int)sizeof bak)f=fopen(bak,"rb");}if(!f)return JS_NULL;
  char *s=malloc(SAVE_LIMIT+1);if(!s){fclose(f);return JS_ThrowOutOfMemory(ctx);}
  size_t n=fread(s,1,SAVE_LIMIT+1,f);int ok=!ferror(f)&&n<=SAVE_LIMIT;fclose(f);
  if(!ok){free(s);return JS_ThrowInternalError(ctx,"Invalid save");}
  JSValue v=JS_NewStringLen(ctx,s,n);free(s);return v;
+}
+
+static JSValue save(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);
+ if(argc!=1)return JS_ThrowTypeError(ctx,"save requires text");
+ return write_save(ctx,r->save_path,argv[0]);
+}
+static JSValue load(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;(void)argc;(void)argv;Runtime *r=JS_GetContextOpaque(ctx);
+ return read_save(ctx,r->save_path);
+}
+static int storage_path(JSContext *ctx,JSValueConst key,char *path,size_t cap){
+ Runtime *r=JS_GetContextOpaque(ctx);size_t n;const char *name=JS_ToCStringLen(ctx,&n,key);
+ if(!name)return 0;
+ if(n==0||n>1024){JS_FreeCString(ctx,name);JS_ThrowRangeError(ctx,"Invalid storage namespace");return 0;}
+ uint64_t hash=UINT64_C(14695981039346656037);
+ for(size_t i=0;i<n;i++){hash^=(unsigned char)name[i];hash*=UINT64_C(1099511628211);}
+ JS_FreeCString(ctx,name);
+ if(snprintf(path,cap,"%s.browser-%016llx",r->save_path,(unsigned long long)hash)>=(int)cap){JS_ThrowRangeError(ctx,"Storage path too long");return 0;}
+ return 1;
+}
+static JSValue storage_read(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;char path[480];
+ if(argc!=1)return JS_ThrowTypeError(ctx,"browserStorageRead(namespace)");
+ if(!storage_path(ctx,argv[0],path,sizeof path))return JS_EXCEPTION;
+ return read_save(ctx,path);
+}
+static JSValue storage_write(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;char path[480];
+ if(argc!=2)return JS_ThrowTypeError(ctx,"browserStorageWrite(namespace, text)");
+ if(!storage_path(ctx,argv[0],path,sizeof path))return JS_EXCEPTION;
+ return write_save(ctx,path,argv[1]);
 }
 /* Load ES modules only from the currently selected, read-only resource pack. */
 static JSModuleDef *module_loader(JSContext *ctx,const char *name,void *opaque){
@@ -150,6 +180,8 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  JS_SetPropertyStr(r->ctx,g,"loadText",JS_NewCFunction(r->ctx,load,"loadText",0));
  JS_SetPropertyStr(r->ctx,g,"setModel",JS_NewCFunction(r->ctx,set_model,"setModel",1));
  JS_SetPropertyStr(r->ctx,g,"clearModel",JS_NewCFunction(r->ctx,clear_model,"clearModel",0));
+ JS_SetPropertyStr(r->ctx,g,"browserStorageRead",JS_NewCFunction(r->ctx,storage_read,"browserStorageRead",1));
+ JS_SetPropertyStr(r->ctx,g,"browserStorageWrite",JS_NewCFunction(r->ctx,storage_write,"browserStorageWrite",2));
  JS_FreeValue(r->ctx,g);
  size_t n;unsigned char *script=pack_read(&r->pack,"app.js",TEXT_LIMIT,&n);
  if(!script){set_error(r,"Missing app.js");goto fail;}
@@ -166,4 +198,11 @@ static int call(Runtime *r,const char *name,int argc,JSValue *args){
 }
 int runtime_choose(Runtime *r,int choice){if(!r||choice<0||choice>=r->view->count)return 0;JSValue v=JS_NewInt32(r->ctx,choice);int ok=call(r,"onChoose",1,&v);JS_FreeValue(r->ctx,v);return ok;}
 int runtime_back(Runtime *r){return call(r,"onBack",0,NULL);}
+int runtime_tick(Runtime *r){
+ if(!r)return 0;
+ unsigned before=r->revision;r->started=clock();
+ JSValue g=JS_GetGlobalObject(r->ctx),fn=JS_GetPropertyStr(r->ctx,g,"onTick");
+ if(JS_IsFunction(r->ctx,fn))result(r,JS_Call(r->ctx,fn,g,0,NULL));
+ JS_FreeValue(r->ctx,fn);JS_FreeValue(r->ctx,g);return before!=r->revision;
+}
 void runtime_close(Runtime *r){if(!r)return;if(r->ctx)JS_FreeContext(r->ctx);if(r->rt)JS_FreeRuntime(r->rt);pack_close(&r->pack);free(r->model);r->view->model=NULL;free(r);}

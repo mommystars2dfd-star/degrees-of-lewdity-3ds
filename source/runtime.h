@@ -12,5 +12,7 @@ typedef struct Runtime Runtime;
 Runtime *runtime_open(const char *pack_path,const char *save_path,View *view);
 int runtime_choose(Runtime *r,int choice);
 int runtime_back(Runtime *r);
+/* Drive asynchronous callbacks; return nonzero if the view changed. */
+int runtime_tick(Runtime *r);
 void runtime_close(Runtime *r);
 #endif
