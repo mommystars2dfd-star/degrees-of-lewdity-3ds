@@ -6,7 +6,7 @@ include $(DEVKITARM)/3ds_rules
 TARGET := twine3ds
 BUILD := build
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
-CFLAGS := -g -O2 -Wall $(ARCH) -mword-relocations -ffunction-sections -fdata-sections -D_GNU_SOURCE -D__3DS__ -DCONFIG_VERSION='"2024-01-13"' -DCONFIG_BIGNUM $(INCLUDE)
+CFLAGS := -g -O2 -Wall $(ARCH) -mword-relocations -ffunction-sections -fdata-sections -D_GNU_SOURCE -D__3DS__ -fno-strict-aliasing -DCONFIG_VERSION='"2024-01-13"' -DCONFIG_BIGNUM $(INCLUDE)
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,--gc-sections,-Map,$(notdir $*.map)
 LIBS := -lctru -lm
 ifneq ($(BUILD),$(notdir $(CURDIR)))
@@ -29,6 +29,7 @@ DEPENDS := $(OFILES:.o=.d)
 $(OUTPUT).3dsx: $(OUTPUT).elf
 $(OUTPUT).elf: $(OFILES)
 	$(CC) $(LDFLAGS) $(OFILES) $(LIBPATHS) $(LIBS) -o $@
+quickjs.o libbf.o libregexp.o libunicode.o cutils.o: CFLAGS += -Wno-error=incompatible-pointer-types
 %.o: %.c
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 -include $(DEPENDS)

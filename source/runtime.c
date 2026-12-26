@@ -5,10 +5,38 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#include <stdint.h>
 #define TEXT_LIMIT (2u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
 #define JS_LIMIT (20u*1024*1024)
 struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; const char *save_path; clock_t started; };
+/* Track allocations without relying on malloc_usable_size (unavailable on 3DS). */
+typedef union { max_align_t alignment; size_t size; } AllocHeader;
+static size_t mem_size(const void *p){return p?((const AllocHeader*)p-1)->size:0;}
+static void *mem_alloc(JSMallocState *s,size_t n){
+    if(!n||n>SIZE_MAX-sizeof(AllocHeader))return NULL;
+    size_t total=n+sizeof(AllocHeader);
+    if(s->malloc_size>s->malloc_limit||total>s->malloc_limit-s->malloc_size)return NULL;
+    AllocHeader *p=malloc(total);if(!p)return NULL;
+    p->size=n;s->malloc_count++;s->malloc_size+=total;return p+1;
+}
+static void mem_free(JSMallocState *s,void *ptr){
+    if(!ptr)return;
+    AllocHeader *p=(AllocHeader*)ptr-1;
+    s->malloc_size-=p->size+sizeof(AllocHeader);s->malloc_count--;free(p);
+}
+static void *mem_realloc(JSMallocState *s,void *ptr,size_t n){
+    if(!ptr)return mem_alloc(s,n);
+    if(!n){mem_free(s,ptr);return NULL;}
+    if(n>SIZE_MAX-sizeof(AllocHeader))return NULL;
+    AllocHeader *p=(AllocHeader*)ptr-1;
+    size_t old=p->size+sizeof(AllocHeader),total=n+sizeof(AllocHeader);
+    size_t base=s->malloc_size-old;
+    if(base>s->malloc_limit||total>s->malloc_limit-base)return NULL;
+    p=realloc(p,total);if(!p)return NULL;
+    p->size=n;s->malloc_size=base+total;return p+1;
+}
+static const JSMallocFunctions allocator={mem_alloc,mem_free,mem_realloc,mem_size};
 static int timeout(JSRuntime *rt,void *opaque){
  (void)rt;Runtime *r=opaque;return (clock()-r->started)>2*CLOCKS_PER_SEC;
 }
@@ -73,7 +101,7 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  memset(view,0,sizeof *view);Runtime *r=calloc(1,sizeof *r);if(!r){snprintf(view->error,sizeof view->error,"Out of memory");return NULL;}
  r->view=view;r->save_path=save_path;
  if(!pack_open(&r->pack,pack_path)){set_error(r,"Could not open story.pack");goto fail;}
- r->rt=JS_NewRuntime();if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
+ r->rt=JS_NewRuntime2(&allocator,NULL);if(!r->rt){set_error(r,"Could not create JavaScript runtime");goto fail;}
  JS_SetMemoryLimit(r->rt,JS_LIMIT);JS_SetMaxStackSize(r->rt,256*1024);JS_SetInterruptHandler(r->rt,timeout,r);
  r->ctx=JS_NewContext(r->rt);if(!r->ctx){set_error(r,"Could not create JavaScript context");goto fail;}
  JS_SetContextOpaque(r->ctx,r);

@@ -19,5 +19,12 @@ p = Path("third_party/quickjs/quickjs.c")
 s = p.read_text()
 old = "#if !defined(EMSCRIPTEN)\n#define CONFIG_ATOMICS"
 assert s.count(old) == 1
-p.write_text(s.replace(old,"#if !defined(EMSCRIPTEN) && !defined(__3DS__)\n#define CONFIG_ATOMICS"))
+s = s.replace(old,"#if !defined(EMSCRIPTEN) && !defined(__3DS__)\n#define CONFIG_ATOMICS")
+old = "#elif defined(EMSCRIPTEN)\n    return 0;"
+assert s.count(old) == 1
+s = s.replace(old,"#elif defined(EMSCRIPTEN) || defined(__3DS__)\n    return 0;")
+old = "res = -tm.tm_gmtoff / 60;"
+assert s.count(old) == 1
+s = s.replace(old,"#ifdef __3DS__\n        /* No timezone metadata in the console C library. Treat wall time as UTC. */\n        res = 0;\n#else\n        res = -tm.tm_gmtoff / 60;\n#endif")
+p.write_text(s)
 PATCH
