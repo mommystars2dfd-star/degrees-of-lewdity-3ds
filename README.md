@@ -17,7 +17,7 @@ tests/test.sh
 tools/fetch-quickjs.sh
 tests/test.sh
 ```
-The Git repository uses a pinned QuickJS release under its own MIT license; run tools/fetch-quickjs.sh before building. tests/test.sh validates the C pack reader, Node bridge contract, actual QuickJS navigation, save reload, interrupt and memory guards. The fetch script supplies the interpreter dependency.
+The source release includes vendored QuickJS under its own MIT license. tests/test.sh validates the C pack reader, Node bridge contract, actual QuickJS navigation, save reload, interrupt and memory guards. The fetch script is only needed if the vendored dependency is removed.
 
 With devkitPro 3ds-dev installed:
 ```sh
@@ -36,7 +36,22 @@ Desktop C and actual QuickJS tests, including heap/time guards, passed. GitHub A
 2. Build a generic browser compatibility shim and run an original synthetic HTML/DOM test suite.
 3. Add a generic Twine HTML importer and test with independently authored, minimal SugarCube stories.
 4. Build a native text/layout renderer and image cache; profile the oldest hardware.
-This runtime does not currently parse HTML, support SugarCube macros, jQuery, a browser DOM, CSS or canvas, or execute arbitrary browser games. No full game compatibility is claimed.
+An experimental browser facade now parses HTML with Linkedom and executes real jQuery and the unmodified upstream SugarCube 2.36.1 engine. The independently authored fixture exercises standard macros, DOM navigation and history rollback. Real-time timer scheduling and persistent localStorage have desktop integration coverage, including saving and loading via SugarCube Save.slots across runtime restarts. Timers are driven by the native frame loop; sessionStorage remains session-only. The native DOM adapter supports text, links, buttons, text inputs, basic checkbox/radio/select handling and explicitly marked RGBA model layers. The SugarCube fixture verifies textbox, model graphics and links; checkbox/radio/select support is preliminary. CSS layout, canvas, arbitrary forms, and full browser game compatibility remain unimplemented. No third-party game material is included or tested.
+
+## Experimental compatibility fixture
+```sh
+tools/fetch-quickjs.sh
+tools/fetch-webcompat.sh
+tools/fetch-sugarcube.sh /tmp/sugarcube.zip
+SC_FORMAT_ZIP=/tmp/sugarcube.zip tests/test.sh
+python3 tools/make-sugarcube-fixture.py /tmp/sugarcube.zip /tmp/sugarcube-fixture
+python3 tools/pack.py /tmp/sugarcube-fixture story.pack
+```
+The CIA now embeds the integrated SugarCube demonstration by default. The legacy JS-only demonstration remains a separate .3dsx artifact. The original training model changes its equipment from actual SugarCube state, and a native keyboard edits a real SugarCube textbox. The native CI artifact also includes the separate smoke-test pack. Browser storage is a bounded 256 KiB JSON map with temp/backup replacement, stored separately from the native bridge save file and namespaced by a stable browser storage key (defaults to document title). Hardware SD power-loss durability and larger save quotas have not been verified. To run it once the Homebrew Launcher build is working, replace only the test story.pack in the SD-card installation and back up any previous test saves. This is not an installable game; it contains an original three-passage fixture, opens the real engine, and adapts its text and links to the current native console UI. The top-screen model is explicitly selected by ordered HTML img elements with data-native-layer and a models/*.rgba resource key. No automatic inference of arbitrary web artwork is performed.
 
 ## Model display API
 Call setModel([resourceKey, ...]) to composite up to 16 ordered, full-screen 400x240 straight RGBA layers. Each layer is read on demand and freed immediately; one opaque framebuffer is retained. Use clearModel() to return to standard story layout. The generated robot model is an original fixture for testing layered rendering, not a game-specific character model. Native UI is a console smoke test, not the future styled layout.
+
+
+## Native controls and model demonstration
+Install the CIA using FBI. On the original fixture, select Continue to display the original robot and expose the Call sign text field. Press A on the field to use the 3DS software keyboard, choose Open model, and toggle gear. Save test uses SugarCube's real Save.slots API. On relaunch, Load test restores the selected passage and model state. Use L/R to scroll, B for history, D-pad or touch to select, and START to return to HOME. If an external story.pack exists it takes precedence over the embedded test.

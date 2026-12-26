@@ -8,7 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/fetch-quickjs.sh
-      - run: tests/test.sh
+      - run: tools/fetch-webcompat.sh
+      - run: tools/fetch-sugarcube.sh /tmp/sugarcube.zip
+      - run: SC_FORMAT_ZIP=/tmp/sugarcube.zip tests/test.sh
   native:
     runs-on: ubuntu-latest
     container: devkitpro/devkitarm:latest
@@ -26,14 +28,23 @@ jobs:
           cp twine3ds.3dsx release/3ds/twine3ds/
           python3 tools/demo_model.py demo/models
           python3 tools/pack.py demo release/3ds/twine3ds/story.pack
+      - name: Package separate browser-compatibility smoke test
+        run: |
+          tools/fetch-webcompat.sh
+          mkdir -p release/browser-compatibility
+          python3 tools/pack.py webcompat release/browser-compatibility/story.pack
+          tools/fetch-sugarcube.sh /tmp/sugarcube.zip
+          mkdir -p release/sugarcube-compatibility
+          python3 tools/make-sugarcube-fixture.py /tmp/sugarcube.zip /tmp/sugarcube-fixture
+          python3 tools/pack.py /tmp/sugarcube-fixture release/sugarcube-compatibility/story.pack
       - name: Prepare CIA inputs
         run: |
           mkdir -p cia-inputs
           cp twine3ds.elf cia-inputs/
-          cp release/3ds/twine3ds/story.pack cia-inputs/
+          cp release/sugarcube-compatibility/story.pack cia-inputs/story.pack
           icon=$(find "$DEVKITPRO" -name default_icon.png -print -quit)
           test -f "$icon"
-          smdhtool --create "Twine3DS" "Generic dual-screen runtime test" "Twine3DS" "$icon" cia-inputs/twine3ds.smdh
+          smdhtool --create "Twine3DS" "SugarCube dual-screen compatibility test" "Twine3DS" "$icon" cia-inputs/twine3ds.smdh
       - uses: actions/upload-artifact@v4
         with:
           name: cia-inputs
@@ -65,4 +76,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="runtime-test-${GITHUB_SHA:0:8}"
-          gh release create "$tag" release/cia/twine3ds.cia --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "Twine3DS runtime test ${GITHUB_SHA:0:8}" --notes "Original generic JavaScript runtime and dual-screen model smoke test. Not a game port. Requires CFW. Physical hardware testing pending."
+          gh release create "$tag" release/cia/twine3ds.cia --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "Twine3DS runtime test ${GITHUB_SHA:0:8}" --notes "Generic SugarCube runtime test: native top-screen model, bottom-screen controls, text input and save/load. Includes only an independently authored demonstration. Requires CFW. Hardware verification of this build is pending."

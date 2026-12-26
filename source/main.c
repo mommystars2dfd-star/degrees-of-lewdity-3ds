@@ -32,14 +32,23 @@ static int render(PrintConsole *top,PrintConsole *bottom,int selected,int scroll
  if(view.model){
    printf("%.38s\n",view.title);body(scroll,8,39);printf("\x1b[13;1H");firstrow=12;
  }
- int first=selected/8*8;
- for(int i=first;i<view.count&&i<first+8;i++){printf("%c ",i==selected?'>':' ');char tmp[37];snprintf(tmp,sizeof tmp,"%.36s",view.choices[i]);safe_print(tmp);printf("\n\n");}
+ int first=selected/7*7;
+ for(int i=first;i<view.count&&i<first+7;i++){printf("%c ",i==selected?'>':' ');char tmp[37];snprintf(tmp,sizeof tmp,"%.36s",view.choices[i]);safe_print(tmp);printf("\n\n");}
  if(view.error[0]){printf("\x1b[29;1HError: %.30s",view.error);}
  gfxFlushBuffers();
  return firstrow;
 }
+static void activate(Runtime *r,int selected){
+ if(selected<0||selected>=view.count)return;
+ if(!view.input[selected]){runtime_choose(r,selected);return;}
+ SwkbdState keyboard;char text[128]={0};
+ swkbdInit(&keyboard,SWKBD_TYPE_NORMAL,2,127);
+ swkbdSetInitialText(&keyboard,view.values[selected]);
+ swkbdSetHintText(&keyboard,"Enter text");
+ if(swkbdInputText(&keyboard,text,sizeof text)==SWKBD_BUTTON_CONFIRM)runtime_text(r,selected,text);
+}
 int main(void){
- gfxInitDefault();PrintConsole top,bottom;consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);
+ gfxInitDefault();gfxSetDoubleBuffering(GFX_TOP,false);gfxSetDoubleBuffering(GFX_BOTTOM,false);PrintConsole top,bottom;consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);
  consoleSelect(&top);consoleClear();printf("Twine3DS startup\nGraphics initialized\n");
  gfxFlushBuffers();gspWaitForVBlank();
  // External pack takes priority; CIA includes the original smoke-test pack in RomFS.
@@ -55,11 +64,12 @@ int main(void){
    hidScanInput();u32 k=hidKeysDown();if(k&KEY_START)break;
    if(r&&k){if((k&KEY_DUP)&&selected>0)selected--;if((k&KEY_DDOWN)&&selected+1<view.count)selected++;
      if(k&KEY_L){scroll-=3;if(scroll<0)scroll=0;}if(k&KEY_R){scroll+=3;if(scroll>200)scroll=200;}
-     if(k&KEY_A){runtime_choose(r,selected);selected=scroll=0;}
+     if(k&KEY_A){activate(r,selected);selected=scroll=0;}
      if(k&KEY_B){runtime_back(r);selected=scroll=0;}
-     if(k&KEY_TOUCH){touchPosition t;hidTouchRead(&t);int tr=t.py/8;if(tr>=row&&tr<row+16){int i=(selected/8)*8+(tr-row)/2;if(i<view.count){runtime_choose(r,i);selected=scroll=0;}}}
+     if(k&KEY_TOUCH){touchPosition t;hidTouchRead(&t);int tr=t.py/8;if(tr>=row&&tr<row+14){int i=(selected/7)*7+(tr-row)/2;if(i<view.count){activate(r,i);selected=scroll=0;}}}
      row=render(&top,&bottom,selected,scroll);
    }
+   if(runtime_tick(r)){if(selected>=view.count)selected=0;row=render(&top,&bottom,selected,scroll);}
    gspWaitForVBlank();
  }
  runtime_close(r);if(mounted)romfsExit();gfxExit();return 0;

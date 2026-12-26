@@ -40,6 +40,21 @@ if test -f third_party/quickjs/quickjs.c; then
  python3 tools/pack.py "$tmp/memory" "$tmp/memory.pack"
  cc -Isource tests/guard.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/guard"
  "$tmp/guard" "$tmp/loop.pack" "$tmp/memory.pack" "$tmp/save.json"
+ if test -f webcompat/modules/linkedom.mjs && test -f webcompat/modules/jquery.js; then
+   python3 tools/pack.py webcompat "$tmp/web.pack"
+   cc -Isource tests/webcompat.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/browser"
+   "$tmp/browser" "$tmp/web.pack" "$tmp/browser-save.json"
+   if test -n "${SC_FORMAT_ZIP:-}"; then
+     python3 tools/make-sugarcube-fixture.py "$SC_FORMAT_ZIP" "$tmp/sc"
+     python3 tools/pack.py "$tmp/sc" "$tmp/sc.pack"
+     cc -Isource tests/sugarcube.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/sugarcube"
+     "$tmp/sugarcube" "$tmp/sc.pack" "$tmp/sugarcube-save.json"
+   else
+     echo 'SKIP: upstream SugarCube test; set SC_FORMAT_ZIP to the pinned release ZIP.'
+   fi
+ else
+   echo 'SKIP: DOM/jQuery test; run tools/fetch-webcompat.sh to enable.'
+ fi
 else
  echo 'SKIP: actual QuickJS integration test; run tools/fetch-quickjs.sh to enable.'
 fi
