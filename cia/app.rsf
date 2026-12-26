@@ -19,12 +19,14 @@ AccessControlInfo:
   UseExtSaveData: false
   FileSystemAccess:
     - DirectSdmc
+    - DirectSdmcWrite
   MemoryType: Application
   SystemMode: 64MB
   SystemModeExt: 124MB
   IdealProcessor: 0
   AffinityMask: 1
-  Priority: 32
+  Priority: 16
+  MaxCpu: 0x9E
   HandleTableSize: 0x200
   EnableForceDebug: false
   CanWriteSharedPage: true
@@ -94,6 +96,8 @@ AccessControlInfo:
     - "cfg:u"
     - "fs:USER"
     - "gsp::Gpu"
+    - "gsp::Lcd"
+    - "ndm:u"
     - "hid:USER"
     - "ptm:u"
 SystemControlInfo:
@@ -105,3 +109,4 @@ SystemControlInfo:
     gsp: 0x0004013000001c02
     hid: 0x0004013000001d02
     ptm: 0x0004013000002202
+    ndm: 0x0004013000002b02

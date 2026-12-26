@@ -13,3 +13,4 @@ else
 fi
 "$tool" -f cia -o release/cia/twine3ds.cia -target t -elf cia-inputs/twine3ds.elf -rsf cia/app.rsf -icon cia-inputs/twine3ds.smdh
 test -s release/cia/twine3ds.cia
+python3 tools/check-cia.py release/cia/twine3ds.cia

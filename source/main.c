@@ -40,12 +40,15 @@ static int render(PrintConsole *top,PrintConsole *bottom,int selected,int scroll
 }
 int main(void){
  gfxInitDefault();PrintConsole top,bottom;consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);
+ consoleSelect(&top);consoleClear();printf("Twine3DS startup\nGraphics initialized\n");
+ gfxFlushBuffers();gspWaitForVBlank();
  // External pack takes priority; CIA includes the original smoke-test pack in RomFS.
  mkdir("sdmc:/3ds",0777);mkdir("sdmc:/3ds/twine3ds",0777);
  const char *pack_path="sdmc:/3ds/twine3ds/story.pack";
  FILE *external=fopen(pack_path,"rb");int mounted=0;
  if(external)fclose(external);
  else if(R_SUCCEEDED(romfsInit())){mounted=1;pack_path="romfs:/story.pack";}
+ consoleSelect(&top);printf("Opening runtime pack...\n");gfxFlushBuffers();gspWaitForVBlank();
  Runtime *r=runtime_open(pack_path,"sdmc:/3ds/twine3ds/save.json",&view);
  int selected=0,scroll=0,row=render(&top,&bottom,selected,scroll);
  while(aptMainLoop()){
