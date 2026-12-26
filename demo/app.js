@@ -3,6 +3,7 @@ let state = { count: 0, place: "start" };
 try { const previous = loadText(); if (previous) state = JSON.parse(previous); } catch {}
 function show() {
   const passage = JSON.parse(readText(state.place + ".json"));
+  if (state.place === "next") setModel(["models/body.rgba","models/gear.rgba"]); else clearModel();
   screen(passage.title, passage.body + "\n\nVisits: " + state.count, passage.choices.map(x => x.label));
 }
 globalThis.onChoose = i => {

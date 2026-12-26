@@ -2,35 +2,53 @@
 #include <stdio.h>
 #include <string.h>
 #include "runtime.h"
-// Console-based hardware smoke test, not the future graphical interface.
+#include "model.h"
 u32 __stacksize__ = 512 * 1024;
 static View view;
 static void safe_print(const char *s){
- // Avoid letting story content inject terminal control sequences.
  for(;*s;s++){unsigned char c=(unsigned char)*s;if(c=='\n'||(c>=32&&c<127))putchar(c);else if(c>=128)putchar('?');}
 }
-static void render(PrintConsole *top,PrintConsole *bottom,int selected,int scroll){
- consoleSelect(top);consoleClear();safe_print(view.title);printf("\n\n");
- const char *p=view.body;int line=0,col=0;for(;*p&&line<scroll+23;p++){
+static void body(int scroll,int lines,int cols){
+ const char *p=view.body;int line=0,col=0;
+ for(;*p&&line<scroll+lines;p++){
     char c=*p;if(line>=scroll){if(c=='\n')putchar('\n');else if((unsigned char)c>=32&&(unsigned char)c<127)putchar(c);else if((unsigned char)c>=128)putchar('?');}
-    if(c=='\n'){line++;col=0;}else if(++col==49){if(line>=scroll)putchar('\n');line++;col=0;}
+    if(c=='\n'){line++;col=0;}else if(++col==cols){if(line>=scroll)putchar('\n');line++;col=0;}
  }
- consoleSelect(bottom);consoleClear();printf("A choose  B back  L/R scroll\nSTART quit\n");
- int first=selected/8*8;for(int i=first;i<view.count&&i<first+8;i++){printf("%c ",i==selected?'>':' ');char tmp[37];snprintf(tmp,sizeof tmp,"%.36s",view.choices[i]);safe_print(tmp);printf("\n\n");}
- if(view.error[0]){printf("\nError: ");safe_print(view.error);}
+}
+static int render(PrintConsole *top,PrintConsole *bottom,int selected,int scroll){
+ consoleSelect(top);consoleClear();
+ if(view.model){
+   // libctru console uses a rotated RGB565 framebuffer.
+   uint16_t *fb=(uint16_t*)gfxGetFramebuffer(GFX_TOP,GFX_LEFT,NULL,NULL);
+   for(unsigned y=0;y<MODEL_H;y++)for(unsigned x=0;x<MODEL_W;x++)
+     fb[x*MODEL_H+(MODEL_H-1-y)]=model_rgb565(view.model[y*MODEL_W+x]);
+ }else{
+   safe_print(view.title);printf("\n\n");body(scroll,23,49);
+ }
+ consoleSelect(bottom);consoleClear();
+ printf("A choose B back L/R scroll\nSTART quit\n");
+ int firstrow=2;
+ if(view.model){
+   printf("%.38s\n",view.title);body(scroll,8,39);printf("\x1b[13;1H");firstrow=12;
+ }
+ int first=selected/8*8;
+ for(int i=first;i<view.count&&i<first+8;i++){printf("%c ",i==selected?'>':' ');char tmp[37];snprintf(tmp,sizeof tmp,"%.36s",view.choices[i]);safe_print(tmp);printf("\n\n");}
+ if(view.error[0]){printf("\x1b[29;1HError: %.30s",view.error);}
+ gfxFlushBuffers();
+ return firstrow;
 }
 int main(void){
  gfxInitDefault();PrintConsole top,bottom;consoleInit(GFX_TOP,&top);consoleInit(GFX_BOTTOM,&bottom);
  Runtime *r=runtime_open("sdmc:/3ds/twine3ds/story.pack","sdmc:/3ds/twine3ds/save.json",&view);
- int selected=0,scroll=0;render(&top,&bottom,selected,scroll);
+ int selected=0,scroll=0,row=render(&top,&bottom,selected,scroll);
  while(aptMainLoop()){
    hidScanInput();u32 k=hidKeysDown();if(k&KEY_START)break;
    if(r&&k){if((k&KEY_DUP)&&selected>0)selected--;if((k&KEY_DDOWN)&&selected+1<view.count)selected++;
      if(k&KEY_L){scroll-=3;if(scroll<0)scroll=0;}if(k&KEY_R){scroll+=3;if(scroll>200)scroll=200;}
      if(k&KEY_A){runtime_choose(r,selected);selected=scroll=0;}
      if(k&KEY_B){runtime_back(r);selected=scroll=0;}
-     if(k&KEY_TOUCH){touchPosition t;hidTouchRead(&t);int row=t.py/8;if(row>=2&&row<18){int i=(selected/8)*8+(row-2)/2;if(i<view.count){runtime_choose(r,i);selected=scroll=0;}}}
-     render(&top,&bottom,selected,scroll);
+     if(k&KEY_TOUCH){touchPosition t;hidTouchRead(&t);int tr=t.py/8;if(tr>=row&&tr<row+16){int i=(selected/8)*8+(tr-row)/2;if(i<view.count){runtime_choose(r,i);selected=scroll=0;}}}
+     row=render(&top,&bottom,selected,scroll);
    }
    gspWaitForVBlank();
  }

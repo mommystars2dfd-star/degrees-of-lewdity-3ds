@@ -13,7 +13,7 @@ ifneq ($(BUILD),$(notdir $(CURDIR)))
 export OUTPUT := $(CURDIR)/$(TARGET)
 export VPATH := $(CURDIR)/source $(CURDIR)/third_party/quickjs
 export DEPSDIR := $(CURDIR)/$(BUILD)
-export OFILES := main.o runtime.o pack.o quickjs.o libregexp.o libunicode.o cutils.o libbf.o
+export OFILES := main.o runtime.o pack.o model.o quickjs.o libregexp.o libunicode.o cutils.o libbf.o
 export INCLUDE := -I$(CURDIR)/source -I$(CURDIR)/third_party/quickjs -I$(CTRULIB)/include
 export LIBPATHS := -L$(CTRULIB)/lib
 .PHONY: all clean $(BUILD)

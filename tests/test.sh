@@ -20,11 +20,15 @@ b=(p/'story.pack').read_bytes(); b=bytearray(b);struct.pack_into('<I',b,12+256,0
 PY
 cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/pack.c tests/bad_pack_test.c -o "$tmp/bad"
 "$tmp/bad" "$tmp/bad.pack" "$tmp/bad-offset.pack"
+cc -std=c11 -Wall -Wextra -Werror -O2 -Isource source/model.c tests/model_test.c -o "$tmp/model"
+"$tmp/model"
 node tests/demo.test.cjs
-python3 tools/pack.py demo "$tmp/demo.pack"
+cp -r demo "$tmp/demo"
+python3 tools/demo_model.py "$tmp/demo/models"
+python3 tools/pack.py "$tmp/demo" "$tmp/demo.pack"
 if test -f third_party/quickjs/quickjs.c; then
  q=third_party/quickjs
- for f in source/runtime.c source/pack.c "$q"/quickjs.c "$q"/libregexp.c "$q"/libunicode.c "$q"/cutils.c "$q"/libbf.c; do
+ for f in source/runtime.c source/pack.c source/model.c "$q"/quickjs.c "$q"/libregexp.c "$q"/libunicode.c "$q"/cutils.c "$q"/libbf.c; do
    cc -O2 -D_GNU_SOURCE -DCONFIG_VERSION='"2024-01-13"' -DCONFIG_BIGNUM -Isource -I"$q" -c "$f" -o "$tmp/$(basename "$f" .c).o"
  done
  cc -Isource tests/host.c "$tmp"/*.o -lm -ldl -lpthread -o "$tmp/host"

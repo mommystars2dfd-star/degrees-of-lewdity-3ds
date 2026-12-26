@@ -1,5 +1,6 @@
 #include "runtime.h"
 #include "pack.h"
+#include "model.h"
 #include "quickjs.h"
 #include <stdlib.h>
 #include <stdio.h>
@@ -9,7 +10,7 @@
 #define TEXT_LIMIT (2u*1024*1024)
 #define SAVE_LIMIT (256u*1024)
 #define JS_LIMIT (20u*1024*1024)
-struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; const char *save_path; clock_t started; };
+struct Runtime { JSRuntime *rt; JSContext *ctx; Pack pack; View *view; uint32_t *model; const char *save_path; clock_t started; };
 /* Track allocations without relying on malloc_usable_size (unavailable on 3DS). */
 typedef union { max_align_t alignment; size_t size; } AllocHeader;
 static size_t mem_size(const void *p){return p?((const AllocHeader*)p-1)->size:0;}
@@ -68,12 +69,35 @@ static int strcopy(JSContext *ctx,JSValueConst value,char *out,size_t cap){
 static JSValue screen(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
  (void)self;Runtime *r=JS_GetContextOpaque(ctx);
  if(argc!=3||JS_IsArray(ctx,argv[2])!=1)return JS_ThrowTypeError(ctx,"screen(title, body, choices)");
- View next={0};if(!strcopy(ctx,argv[0],next.title,sizeof next.title)||!strcopy(ctx,argv[1],next.body,sizeof next.body))return JS_EXCEPTION;
+ View next={0}; next.model=r->model;if(!strcopy(ctx,argv[0],next.title,sizeof next.title)||!strcopy(ctx,argv[1],next.body,sizeof next.body))return JS_EXCEPTION;
  JSValue len=JS_GetPropertyStr(ctx,argv[2],"length");uint32_t n=0;
  int rc=JS_ToUint32(ctx,&n,len);JS_FreeValue(ctx,len);if(rc<0)return JS_EXCEPTION;
  if(n>VIEW_CHOICES)return JS_ThrowRangeError(ctx,"Too many choices");
  for(uint32_t i=0;i<n;i++){JSValue v=JS_GetPropertyUint32(ctx,argv[2],i);int ok=strcopy(ctx,v,next.choices[i],sizeof next.choices[i]);JS_FreeValue(ctx,v);if(!ok)return JS_EXCEPTION;}
  next.count=(int)n;*r->view=next;return JS_UNDEFINED;
+}
+static JSValue clear_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;(void)argc;(void)argv;Runtime *r=JS_GetContextOpaque(ctx);
+ free(r->model);r->model=NULL;r->view->model=NULL;return JS_UNDEFINED;
+}
+static JSValue set_model(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
+ (void)self;Runtime *r=JS_GetContextOpaque(ctx);
+ if(argc!=1||JS_IsArray(ctx,argv[0])!=1)return JS_ThrowTypeError(ctx,"setModel expects a layer-key array");
+ JSValue len=JS_GetPropertyStr(ctx,argv[0],"length");uint32_t n=0;
+ int rc=JS_ToUint32(ctx,&n,len);JS_FreeValue(ctx,len);if(rc<0)return JS_EXCEPTION;
+ if(!n||n>16)return JS_ThrowRangeError(ctx,"Expected 1 to 16 layers");
+ uint32_t *next=malloc(MODEL_PIXELS*sizeof(uint32_t));if(!next)return JS_ThrowOutOfMemory(ctx);
+ model_fill(next,0x182132);
+ for(uint32_t i=0;i<n;i++){
+  JSValue value=JS_GetPropertyUint32(ctx,argv[0],i);
+  const char *key=JS_ToCString(ctx,value);JS_FreeValue(ctx,value);
+  if(!key){free(next);return JS_EXCEPTION;}
+  size_t size;unsigned char *rgba=pack_read(&r->pack,key,MODEL_LAYER_BYTES,&size);JS_FreeCString(ctx,key);
+  if(!rgba||!model_overlay(next,rgba,size)){free(rgba);free(next);return JS_ThrowTypeError(ctx,"Missing/invalid model layer");}
+  free(rgba);
+  if(timeout(r->rt,r)){free(next);return JS_ThrowInternalError(ctx,"Model composition time budget exhausted");}
+ }
+ free(r->model);r->model=next;r->view->model=next;return JS_UNDEFINED;
 }
 static JSValue save(JSContext *ctx,JSValueConst self,int argc,JSValueConst *argv){
  (void)self;Runtime *r=JS_GetContextOpaque(ctx);if(argc!=1)return JS_ThrowTypeError(ctx,"save requires text");
@@ -110,6 +134,8 @@ Runtime *runtime_open(const char *pack_path,const char *save_path,View *view){
  JS_SetPropertyStr(r->ctx,g,"screen",JS_NewCFunction(r->ctx,screen,"screen",3));
  JS_SetPropertyStr(r->ctx,g,"saveText",JS_NewCFunction(r->ctx,save,"saveText",1));
  JS_SetPropertyStr(r->ctx,g,"loadText",JS_NewCFunction(r->ctx,load,"loadText",0));
+ JS_SetPropertyStr(r->ctx,g,"setModel",JS_NewCFunction(r->ctx,set_model,"setModel",1));
+ JS_SetPropertyStr(r->ctx,g,"clearModel",JS_NewCFunction(r->ctx,clear_model,"clearModel",0));
  JS_FreeValue(r->ctx,g);
  size_t n;unsigned char *script=pack_read(&r->pack,"app.js",TEXT_LIMIT,&n);
  if(!script){set_error(r,"Missing app.js");goto fail;}
@@ -126,4 +152,4 @@ static int call(Runtime *r,const char *name,int argc,JSValue *args){
 }
 int runtime_choose(Runtime *r,int choice){if(!r||choice<0||choice>=r->view->count)return 0;JSValue v=JS_NewInt32(r->ctx,choice);int ok=call(r,"onChoose",1,&v);JS_FreeValue(r->ctx,v);return ok;}
 int runtime_back(Runtime *r){return call(r,"onBack",0,NULL);}
-void runtime_close(Runtime *r){if(!r)return;if(r->ctx)JS_FreeContext(r->ctx);if(r->rt)JS_FreeRuntime(r->rt);pack_close(&r->pack);free(r);}
+void runtime_close(Runtime *r){if(!r)return;if(r->ctx)JS_FreeContext(r->ctx);if(r->rt)JS_FreeRuntime(r->rt);pack_close(&r->pack);free(r->model);r->view->model=NULL;free(r);}

@@ -24,6 +24,7 @@ jobs:
         run: |
           mkdir -p release/3ds/twine3ds
           cp twine3ds.3dsx release/3ds/twine3ds/
+          python3 tools/demo_model.py demo/models
           python3 tools/pack.py demo release/3ds/twine3ds/story.pack
       - uses: actions/upload-artifact@v4
         with:
